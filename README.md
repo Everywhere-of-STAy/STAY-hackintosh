@@ -21,12 +21,13 @@ STAY-hackintosh 是一个面向黑苹果（Hackintosh）用户的 Windows 桌面
 - **EFI 编辑 / USB 定制 / 系统内驱动 / SSDT 注入** —— 常用 EFI 操作一站式完成
 - **EFI 健康自检** —— 校验 kext 是否齐全、关键补丁是否就位（针对卡 EB 等常见故障）
 - **诊断包导出 / EFI 备份** —— 出问题可一键打包环境信息便于排查
-- **14 套主题 + 7 种界面语言** —— 简体中文 / English / 繁體中文 / 日本語 / 한국어 / Français / Deutsch，切换即时生效
+- **主题商店** —— 收录 122 套 OpenCore 启动主题（来自 chris1111/My-Simple-OC-Themes），一键预览下载；支持 DIY 主题、从 EFI 或主题包导入
+- **14 套界面主题 + 7 种界面语言** —— 简体中文 / English / 繁體中文 / 日本語 / 한국어 / Français / Deutsch，切换即时生效
 - **首次启动捐赠弹窗** —— 可在设置里重新打开或关闭自动弹出
 
 ## 下载与运行
 
-从 [Releases](https://github.com/Everywhere-of-STAy/STAY-hackintosh/releases) 下载 `STAY-hackintosh-1.0.0.zip`，解压后只有一个 `STAY-hackintosh.exe`（约 98 MB）：
+从 [Releases](https://github.com/Everywhere-of-STAy/STAY-hackintosh/releases/latest) 下载 `STAY-hackintosh.exe`（约 98 MB，页面也提供 SHA-256 校验值）：
 
 - 目标机器**无需安装** .NET、Python 或 Windows App SDK，双击即用
 - 建议右键「以管理员身份运行」（dump ACPI 表需要权限）
