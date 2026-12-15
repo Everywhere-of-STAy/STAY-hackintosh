@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+    x:Class="StayHackintosh.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <!-- 原生 WinUI 3 资源：系统标题栏、Mica 材质、Fluent 控件样式全部走默认字典 -->
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!--
+                强调色画刷：只改 WinUI 的强调色名，不动任何控件模板 / 背景 / 边框，
+                所以换主题后仍然是原生 WinUI 3 观感，只是强调色不同。
+            -->
+            <Color x:Key="SystemAccentColor">#FF2563EB</Color>
+            <Color x:Key="SystemAccentColorLight1">#FF4F7FEF</Color>
+            <Color x:Key="SystemAccentColorLight2">#FF7C9EF3</Color>
+            <Color x:Key="SystemAccentColorLight3">#FFA9BEF7</Color>
+            <Color x:Key="SystemAccentColorDark1">#FF2052D2</Color>
+            <Color x:Key="SystemAccentColorDark2">#FF1B45B0</Color>
+            <Color x:Key="SystemAccentColorDark3">#FF16398F</Color>
+
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF2563EB" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#FF1D4FD0" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#FF16398F" />
+            <SolidColorBrush x:Key="AccentFillColorSelectedTextBackgroundBrush" Color="#FF2563EB" />
+            <SolidColorBrush x:Key="AccentStrokeColorDefaultBrush" Color="#FF2563EB" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorSelectedTextBrush" Color="#FFFFFFFF" />
+
+            <!--
+                背景层画刷：只用于 MainWindow 最底下一层装饰（柔和底色 + 两团主题色光晕）。
+                上面的侧栏 / 内容卡片仍用 WinUI 原生 ThemeResource 画刷，观感不变，
+                只是从原本单调的 Mica 底色变成有层次的渐变。主题切换时由
+                AppThemeService 就地改这几个画刷的颜色。
+            -->
+            <SolidColorBrush x:Key="StayBackdropBrush" Color="#FFF2F6FC" />
+            <!-- 侧栏底色：跟随主题，让浅色主题之间的色相差异真正显示出来。 -->
+            <SolidColorBrush x:Key="StaySidebarBrush" Color="#FFE6EEFA" />
+            <!-- 径向渐变：中心有颜色、边缘透明，光晕自然晕开而不是硬边圆斑。
+                 第一个 GradientStop 的颜色由 AppThemeService 随主题更新。 -->
+            <RadialGradientBrush x:Key="StayGlowTopBrush" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                <GradientStop Color="#502563EB" Offset="0" />
+                <GradientStop Color="#002563EB" Offset="1" />
+            </RadialGradientBrush>
+            <RadialGradientBrush x:Key="StayGlowBottomBrush" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                <GradientStop Color="#3C2563EB" Offset="0" />
+                <GradientStop Color="#002563EB" Offset="1" />
+            </RadialGradientBrush>
+
+            <!-- 图标字体与排版资源 -->
+            <FontFamily x:Key="StayIconFontFamily">Segoe Fluent Icons,Segoe MDL2 Assets</FontFamily>
+            <x:Double x:Key="StayIconFontSize">16</x:Double>
+
+            <!-- 侧栏项只调整尺寸，选中高亮仍走 WinUI 默认 ListViewItem 视觉状态 -->
+            <Style x:Key="StayNavItemStyle" TargetType="ListViewItem">
+                <Setter Property="MinHeight" Value="40" />
+                <Setter Property="Padding" Value="12,9,12,9" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="HorizontalContentAlignment" Value="Left" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="Margin" Value="0,1,0,1" />
+            </Style>
+
+            <!-- 页头层级：标题 + 一行说明，全站统一 -->
+            <Style x:Key="PageTitleStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="24" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Margin" Value="0,0,0,4" />
+            </Style>
+
+            <Style x:Key="PageSubtitleStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="Margin" Value="0,0,0,4" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

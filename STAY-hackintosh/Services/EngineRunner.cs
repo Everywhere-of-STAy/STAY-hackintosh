@@ -1,0 +1,786 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using StayHackintosh.Models;
+
+namespace StayHackintosh.Services;
+
+/// <summary>一次硬件扫描的结果：Hardware-Sniffer 导出的 Report.json 与 ACPI 转储。</summary>
+public sealed class EngineSession
+{
+    public required string WorkRoot { get; init; }
+    public required string ReportJson { get; init; }
+    public required string AcpiDir { get; init; }
+}
+
+/// <summary>
+/// 调用 OpCore-Simplify 生成 EFI。
+///
+/// 本类**不含任何 EFI 生成或兼容性判断逻辑**。EFI 的每一步都由 OpCore-Simplify 自己做：
+///   - 硬件报告：upstream/Hardware-Sniffer（OpCore-Simplify 官方配套的采集器）
+///   - 兼容性、SMBIOS、kext、ACPI 补丁、config.plist：engine/ocs.py 里直接 import
+///     upstream/OpCore-Simplify 的类（原封不动），照它 main() 的顺序调用
+///
+/// ocs.py 只是把那几个交互式 input() 自动回答掉，并把结论导出成 JSON。
+/// </summary>
+public static class EngineRunner
+{
+    private static string? _pythonCache;
+    private static string? _engineRootCache;
+    private static readonly object EngineRootLock = new();
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true
+    };
+
+    /// <summary>
+    /// 定位引擎目录：优先内嵌资源释放出的目录（发布版），
+    /// 其次是开发目录（本机 dotnet run 调试用）。
+    /// </summary>
+    public static string? ResolveEngineRoot()
+    {
+        // 引擎根目录在一次进程内不变（路径固定、内容由 BundledRuntime 的版本戳控制）。
+        // 缓存起来，避免 analyze / build / 各工具每次都做一串 Path.GetFullPath + File.Exists。
+        if (_engineRootCache != null) return _engineRootCache;
+        lock (EngineRootLock)
+        {
+            if (_engineRootCache != null) return _engineRootCache;
+
+            var candidates = new[]
+            {
+                BundledRuntime.EngineDir,
+                Path.Combine(AppContext.BaseDirectory, "engine"),
+                Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "STAY-hackintosh", "engine")
+            };
+
+            foreach (var candidate in candidates)
+            {
+                var full = Path.GetFullPath(candidate);
+                if (File.Exists(Path.Combine(full, "ocs.py")) &&
+                    Directory.Exists(Path.Combine(full, "upstream", "OpCore-Simplify")))
+                {
+                    _engineRootCache = full;
+                    return full;
+                }
+            }
+            return null;
+        }
+    }
+
+    /// <summary>缓存失效（自动装完新 Python / 新引擎后调用）。</summary>
+    public static void ResetPythonCache()
+    {
+        _pythonCache = null;
+        lock (EngineRootLock) _engineRootCache = null;
+    }
+
+    /// <summary>
+    /// 只认随exe内置、已释放到本地的 Python。
+    /// 不再用系统 Python —— 版本/依赖不可控，正是"硬件采集失败退出码1"的来源。
+    /// </summary>
+    public static async Task<string?> FindPythonAsync(IProgress<string>? log = null)
+    {
+        if (_pythonCache != null) return _pythonCache;
+
+        var candidates = new[] { BundledRuntime.PythonExe, PythonInstaller.PythonExe };
+        foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var (code, output) = await CaptureAsync(candidate, "--version", null, CancellationToken.None);
+                if (code == 0 && output.Contains("Python 3", StringComparison.OrdinalIgnoreCase))
+                {
+                    _pythonCache = candidate;
+                    return candidate;
+                }
+            }
+            catch { /* 试下一个 */ }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 生成 runpy 启动参数：embeddable Python 的 ._pth 模式不把脚本目录加入 sys.path，
+    /// 直接 python script.py 会 import 不到同目录模块（Hardware-Sniffer 就栽在这里）。
+    /// 这里显式把脚本目录插到 sys.path[0]，再用 runpy 执行。
+    /// </summary>
+    internal static string WrapScript(string script, string args)
+    {
+        // embeddable Python 的 ._pth 模式不会把脚本目录加入 sys.path，直接
+        // python script.py 会 import 不到同目录模块（Hardware-Sniffer 就栽在这里）。
+        // 这里用 runpy 执行，并把脚本目录插到 sys.path[0]。
+        // 路径与参数全部 Base64 编码后传进 -c 代码，彻底避开引号/空格/括号的转义问题；
+        // 代码本身是固定 ASCII，不含任何用户输入。
+        var pyDir = (Path.GetDirectoryName(Path.GetFullPath(script)) ?? ".")
+            .Replace('\\', '/');
+        var pyScript = Path.GetFullPath(script).Replace('\\', '/');
+        var b64 = (string s) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(s));
+        // 注意：必须用列表字面量 [..]；写成 (x) 不是元组而是字符串，会被逐字符迭代。
+        var argv = SplitArgs(args).Select(a => "'" + b64(a) + "'");
+        var code = "import sys,runpy,base64;"
+                 + "D=base64.b64decode;"
+                 + "d=D('" + b64(pyDir) + "').decode();"
+                 + "s=D('" + b64(pyScript) + "').decode();"
+                 + "sys.path.insert(0,d);"
+                 + "sys.argv=[s]+[D(x).decode() for x in [" + string.Join(",", argv) + "]];"
+                 + "runpy.run_path(s,run_name='__main__')";
+        return "-c \"" + code + "\"";
+    }
+
+    /// <summary>按空格拆分命令行参数，但保留引号内的空格（路径）。</summary>
+    private static List<string> SplitArgs(string s)
+    {
+        var result = new List<string>();
+        var cur = new System.Text.StringBuilder();
+        var quoted = false;
+        foreach (var c in s)
+        {
+            if (c == '"') { quoted = !quoted; continue; }
+            if (char.IsWhiteSpace(c) && !quoted)
+            {
+                if (cur.Length > 0) { result.Add(cur.ToString()); cur.Clear(); }
+            }
+            else cur.Append(c);
+        }
+        if (cur.Length > 0) result.Add(cur.ToString());
+        return result;
+    }
+
+    public static async Task<string> ProbeAsync(IProgress<string>? log = null)
+    {
+        // 这里就会触发自动安装：用户点「检查引擎」时如果没有 Python，会看到下载/安装进度。
+        var python = await PythonInstaller.EnsureAsync(log, CancellationToken.None);
+        if (python == null) return "内置运行时释放失败 —— 请检查磁盘空间后重试。";
+
+        var engine = ResolveEngineRoot();
+        if (engine == null) return "内置引擎不可用（缺少 ocs.py）。请重新下载本程序。";
+
+        var script = Path.Combine(engine, "ocs.py");
+        var (code, output) = await CaptureAsync(python, WrapScript(script, "--help"), engine, CancellationToken.None);
+        if (code != 0) return $"引擎无法运行：{FirstLine(output)}";
+
+        return $"就绪 · 内置 Python {PythonInstaller.Version} · OpCore-Simplify 已就位 · 缓存 {CacheDir()}";
+    }
+
+    public static string CacheDir() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "STAY-hackintosh", "OCK_Files");
+
+    // ── 1. 采集硬件报告（Hardware-Sniffer，OpCore-Simplify 官方采集器） ───────
+    public static async Task<EngineSession> ScanHardwareAsync(IProgress<string>? log = null, CancellationToken ct = default)
+    {
+        var python = await PythonInstaller.EnsureAsync(log, ct)
+                     ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
+        var engine = ResolveEngineRoot()
+                     ?? throw new InvalidOperationException("内置引擎不可用。请重新下载本程序。");
+
+        var snifferDir = Path.Combine(engine, "upstream", "Hardware-Sniffer");
+        var sniffer = Path.Combine(snifferDir, "Hardware-Sniffer-CLI.py");
+        if (!File.Exists(sniffer))
+            throw new FileNotFoundException("缺少 Hardware-Sniffer-CLI.py", sniffer);
+
+        var work = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "STAY-hackintosh", "scan-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+        Directory.CreateDirectory(work);
+
+        log?.Report(LocalizationService.L("[1/3] 采集硬件（Hardware-Sniffer，需要管理员权限才能 dump ACPI）…"));
+
+        // 工作目录设为引擎根目录：Hardware-Sniffer 从 cwd 找 acpidump.exe，
+        // 放在它自己的目录里会找不到，转而联网重下。
+        var args = WrapScript(sniffer, $"-e -o \"{work}\"");
+        var (code, output) = await RunWithOutputAsync(python, args, engine, log, ct);
+
+        if (code != 0)
+        {
+            // 上游 CLI 的退出码：1 参数/启动、3 采集、4 报告、5 ACPI。
+            // 只有 5 才是权限问题。
+            var hint = code switch
+            {
+                1 => "脚本启动失败（内置运行时或引擎文件异常）",
+                3 => "硬件信息采集出错",
+                4 => "报告写入失败",
+                5 => "ACPI 转储失败，需要管理员权限",
+                _ => "未知错误"
+            };
+            throw new InvalidOperationException(
+                $"硬件采集失败（退出码 {code}：{hint}）。\n{Tail(output, 12)}");
+        }
+
+        // 只保留最近一次扫描目录，避免每次检测都在本地攒一份完整硬件报告与 ACPI 转储。
+        CleanupOldScans(work);
+
+        var reportJson = Directory.EnumerateFiles(work, "Report.json", SearchOption.AllDirectories).FirstOrDefault()
+                         ?? Directory.EnumerateFiles(work, "*.json", SearchOption.AllDirectories).FirstOrDefault()
+                         ?? throw new FileNotFoundException("Hardware-Sniffer 没有生成 Report.json。");
+
+        var acpiDir = Directory.EnumerateDirectories(work, "ACPI", SearchOption.AllDirectories).FirstOrDefault()
+                      ?? throw new DirectoryNotFoundException("Hardware-Sniffer 没有导出 ACPI 目录。");
+
+        log?.Report(LocalizationService.Lf("    报告 : {0}", reportJson));
+        log?.Report($"    ACPI : {acpiDir}");
+
+        return new EngineSession { WorkRoot = work, ReportJson = reportJson, AcpiDir = acpiDir };
+    }
+
+    // ── 2. 兼容性分析（OpCore-Simplify 自己的判定） ──────────────────────────
+    public static Task<EnginePlan> AnalyzeAsync(
+        EngineSession session, string? macosDarwin = null,
+        IProgress<string>? log = null, CancellationToken ct = default,
+        EngineOptions? options = null)
+        => RunDriverAsync("analyze", session, null, macosDarwin, options, log, ct);
+
+    // ── 3. 生成 EFI（OpCore-Simplify 自己的 build_opencore_efi） ─────────────
+    public static async Task<EnginePlan> BuildAsync(
+        EngineSession session, string outputRoot, string? macosDarwin = null,
+        IProgress<string>? log = null, CancellationToken ct = default,
+        EngineOptions? options = null)
+    {
+        Directory.CreateDirectory(outputRoot);
+
+        var temp = Path.Combine(Path.GetTempPath(), "STAY-hackintosh", "build-" + Guid.NewGuid().ToString("N")[..8]);
+
+        var plan = await RunDriverAsync("build", session, temp, macosDarwin, options, log, ct);
+
+        var produced = Directory.Exists(Path.Combine(temp, "EFI"))
+            ? Path.Combine(temp, "EFI")
+            : Directory.EnumerateDirectories(temp, "EFI", SearchOption.AllDirectories).FirstOrDefault()
+              ?? throw new InvalidOperationException("OpCore-Simplify 没有产出 EFI 目录。");
+
+        log?.Report(LocalizationService.L("    复制 EFI 到输出目录…"));
+        var target = Path.Combine(outputRoot, "EFI");
+        try
+        {
+            CopyDirectory(produced, target);
+
+            var configPath = Path.Combine(target, "OC", "config.plist");
+            await File.WriteAllTextAsync(Path.Combine(outputRoot, "生成说明.txt"), BuildSummary(plan, configPath), ct);
+        }
+        finally
+        {
+            // 临时 EFI 已经复制完毕；不清理会每次生成都在 %TEMP% 留一整份。
+            try { Directory.Delete(temp, recursive: true); } catch { }
+        }
+
+        plan.EfiDir = target;
+        return plan;
+    }
+
+    private static async Task<EnginePlan> RunDriverAsync(
+        string command, EngineSession session, string? outDir, string? macosDarwin,
+        EngineOptions? options, IProgress<string>? log, CancellationToken ct)
+    {
+        // 硬件报告/ACPI 是某次扫描的临时产物。多开程序、清理软件、重启后都可能失效；
+        // 与其把底层 Python 的 "硬件报告无效或不存在" 原样抛给用户，不如在这里拦下来
+        // 并给出可操作的提示。
+        if (!File.Exists(session.ReportJson) || !Directory.Exists(session.AcpiDir))
+        {
+            throw new InvalidOperationException(
+                "本次检测生成的硬件报告已失效（可能被其他窗口的重新检测清理，或被清理软件删除）。\n" +
+                "请回到「硬件检测」页重新检测一次，再继续生成 EFI。");
+        }
+
+        var python = await PythonInstaller.EnsureAsync(log, ct)
+                     ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
+        var engine = ResolveEngineRoot()
+                     ?? throw new InvalidOperationException("内置引擎不可用。请重新下载本程序。");
+
+        var jsonOut = Path.Combine(Path.GetTempPath(), "STAY-hackintosh", $"ocs-{Guid.NewGuid():N}.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(jsonOut)!);
+
+        var scriptArgs = new StringBuilder();
+        scriptArgs.Append(command);
+        scriptArgs.Append(" --report \"").Append(session.ReportJson).Append('"');
+        scriptArgs.Append(" --acpi \"").Append(session.AcpiDir).Append('"');
+        scriptArgs.Append(" --json \"").Append(jsonOut).Append('"');
+        // 显式传缓存目录，避免引擎回退到旧工具名/旧品牌的 OCK_Files。
+        scriptArgs.Append(" --cache \"").Append(CacheDir()).Append('"');
+        if (!string.IsNullOrWhiteSpace(outDir)) scriptArgs.Append(" --out \"").Append(outDir).Append('"');
+        if (!string.IsNullOrWhiteSpace(macosDarwin)) scriptArgs.Append(" --macos ").Append(macosDarwin);
+
+        // 用户自定义选项写成临时 JSON 交给引擎；引擎仍然用 OpCore 自己的规则应用它们。
+        var optionsFile = "";
+        if (options != null && options.HasAny)
+        {
+            optionsFile = Path.Combine(Path.GetTempPath(), "STAY-hackintosh", $"ocs-options-{Guid.NewGuid():N}.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(optionsFile)!);
+            await File.WriteAllTextAsync(optionsFile, JsonSerializer.Serialize(options, JsonOptions), ct);
+            scriptArgs.Append(" --options \"").Append(optionsFile).Append('"');
+        }
+        var args = WrapScript(Path.Combine(engine, "ocs.py"), scriptArgs.ToString());
+
+        log?.Report(command == "build"
+            ? "[3/3] 调用 OpCore-Simplify 生成 EFI（OpenCore 已内置，仅下载 kext）…"
+            : "[2/3] 调用 OpCore-Simplify 做兼容性判定…");
+
+        var code = await RunAsync(python, args.ToString(), engine, log, ct);
+
+        EnginePlan? plan = null;
+        if (File.Exists(jsonOut))
+        {
+            try
+            {
+                plan = JsonSerializer.Deserialize<EnginePlan>(await File.ReadAllTextAsync(jsonOut, ct), JsonOptions);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidOperationException("无法解析 OpCore-Simplify 的输出：" + ex.Message);
+            }
+            finally
+            {
+                try { File.Delete(jsonOut); } catch { }
+                if (!string.IsNullOrEmpty(optionsFile))
+                {
+                    try { File.Delete(optionsFile); } catch { }
+                }
+            }
+        }
+
+        if (plan == null)
+            throw new InvalidOperationException($"OpCore-Simplify 没有返回结果（退出码 {code}），请看上方日志。");
+
+        if (!plan.Ok || code != 0)
+            throw new InvalidOperationException("OpCore-Simplify 执行失败："
+                + (string.IsNullOrWhiteSpace(plan.Error) ? $"退出码 {code}" : plan.Error));
+
+        log?.Report(LocalizationService.Lf("    目标系统 : {0}", plan.MacOsDisplay));
+        log?.Report($"    SMBIOS   : {plan.Smbios}");
+
+        return plan;
+    }
+
+    /// <summary>调用主题引擎（inspect / apply / create / pack / import-efi）。</summary>
+    public static async Task<int> RunThemeStudioAsync(string args,
+        IProgress<string>? log = null, CancellationToken ct = default)
+    {
+        var python = await PythonInstaller.EnsureAsync(log, ct)
+                     ?? throw new InvalidOperationException("未找到 Python 3，且自动安装失败。");
+        var engine = ResolveEngineRoot() ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
+        var script = Path.Combine(engine, "theme_studio.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/theme_studio.py", script);
+        return await RunAsync(python, WrapScript(script, args), engine, log, ct);
+    }
+
+    /// <summary>把 OC Theme Studio 主题包应用到已生成的 EFI（只写 Resources 与 Picker 设置）。</summary>
+    public static async Task ApplyThemeAsync(string package, string buildDir,
+        IProgress<string>? log = null, CancellationToken ct = default)
+    {
+        var code = await RunThemeStudioAsync($"apply \"{package}\" \"{buildDir}\"", log, ct);
+        if (code != 0) throw new InvalidOperationException("主题应用失败（退出码 " + code + "）。");
+    }
+
+    /// <summary>
+    /// 调用 USBMap 装配脚本：apply 把生成的 kext 装进 EFI，inspect 检查当前映射状态。
+    /// 脚本只依赖 Python 标准库（plistlib/zipfile），不碰 EFI 引擎本身。
+    /// </summary>
+    public static async Task<int> RunUsbMapAsync(string args,
+        IProgress<string>? log = null, CancellationToken ct = default)
+    {
+        var python = await PythonInstaller.EnsureAsync(log, ct)
+                     ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
+        var engine = ResolveEngineRoot()
+                     ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
+        var script = Path.Combine(engine, "usbmap.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/usbmap.py", script);
+        return await RunAsync(python, WrapScript(script, args), engine, log, ct);
+    }
+
+    /// <summary>
+    /// 修复已有 EFI 的卡 EB / EXITBS 配置。只改 config.plist（先备份），
+    /// 不碰 kext / ACPI / 序列号，也不下载任何东西。
+    /// </summary>
+    public static async Task<int> RunEfiRepairAsync(string args,
+        IProgress<string>? log = null, CancellationToken ct = default)
+    {
+        var python = await PythonInstaller.EnsureAsync(log, ct)
+                     ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
+        var engine = ResolveEngineRoot()
+                     ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
+        var script = Path.Combine(engine, "ocs.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/ocs.py", script);
+        return await RunAsync(python, WrapScript(script, args), engine, log, ct);
+    }
+
+    /// <summary>
+    /// 运行 EFI 编辑器：inspect 读取任意 config.plist 的可编辑项，save 写回改动。
+    /// 结果写到临时 JSON 文件再读回，避免引擎的日志输出混进 JSON。
+    /// </summary>
+    public static async Task<string> RunEfiEditorAsync(string command, string efiDir,
+        string? patchJson = null, IProgress<string>? log = null, CancellationToken ct = default)
+    {
+        var python = await PythonInstaller.EnsureAsync(log, ct)
+                     ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
+        var engine = ResolveEngineRoot()
+                     ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
+        var script = Path.Combine(engine, "efi_editor.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/efi_editor.py", script);
+
+        var resultFile = Path.Combine(Path.GetTempPath(),
+            $"stay-efi-{command}-{Guid.NewGuid():N}.json");
+        var patchFile = "";
+        try
+        {
+            var args = $"{command} --efi \"{efiDir}\" --json \"{resultFile}\"";
+            if (command == "save")
+            {
+                patchFile = Path.Combine(Path.GetTempPath(), $"stay-efi-patch-{Guid.NewGuid():N}.json");
+                File.WriteAllText(patchFile, patchJson ?? "{}");
+                args += $" --patch \"{patchFile}\"";
+            }
+
+            var (code, output) = await RunWithOutputAsync(python, WrapScript(script, args), engine, log, ct);
+            if (!File.Exists(resultFile))
+                throw new InvalidOperationException($"EFI 编辑器没有返回结果（退出码 {code}）：{FirstLine(output)}");
+            var json = await File.ReadAllTextAsync(resultFile, ct);
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("ok", out var ok) || !ok.GetBoolean())
+            {
+                var error = doc.RootElement.TryGetProperty("error", out var err)
+                    ? err.GetString() ?? "未知错误" : "未知错误";
+                throw new InvalidOperationException("EFI 编辑器失败：" + error);
+            }
+            return json;
+        }
+        finally
+        {
+            try { File.Delete(resultFile); } catch { }
+            if (patchFile.Length > 0) { try { File.Delete(patchFile); } catch { } }
+        }
+    }
+
+    /// <summary>运行 SSDT 工具：list / extract / compile / apply，结果从临时 JSON 读回。</summary>
+    public static async Task<string> RunSsdtAsync(string args,
+        IProgress<string>? log = null, CancellationToken ct = default)
+    {
+        var python = await PythonInstaller.EnsureAsync(log, ct)
+                     ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
+        var engine = ResolveEngineRoot()
+                     ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
+        var script = Path.Combine(engine, "ssdt.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/ssdt.py", script);
+
+        var resultFile = Path.Combine(Path.GetTempPath(), $"stay-ssdt-{Guid.NewGuid():N}.json");
+        try
+        {
+            var fullArgs = $"{args} --json \"{resultFile}\"";
+            var (code, output) = await RunWithOutputAsync(python, WrapScript(script, fullArgs), engine, log, ct);
+            if (!File.Exists(resultFile))
+                throw new InvalidOperationException($"SSDT 工具没有返回结果（退出码 {code}）：{FirstLine(output)}");
+            var json = await File.ReadAllTextAsync(resultFile, ct);
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("ok", out var ok) && !ok.GetBoolean())
+            {
+                var error = doc.RootElement.TryGetProperty("error", out var err)
+                    ? err.GetString() ?? "未知错误" : "未知错误";
+                throw new InvalidOperationException("SSDT 工具失败：" + error);
+            }
+            return json;
+        }
+        finally
+        {
+            try { File.Delete(resultFile); } catch { }
+        }
+    }
+
+    // ── 进程执行 ────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// 剥掉终端控制序列再推给界面。上游 OpCore 的 Utils.adjust_window_size() 会打印
+    /// "\033[8;30;100t" 设置终端大小；exe 的子进程没有真实终端，ESC 被吞后只剩
+    /// "[8;30;100t" 漏到状态栏，看起来就像卡在这一行（别人机器上反馈过）。
+    /// 这里在 C# 侧兜底再清一遍，Python 侧即使漏了也不会显示乱码。
+    /// </summary>
+    private static readonly Regex AnsiPattern =
+        new(@"\x1B\[[0-9;?]*[ -/]*[@-~]", RegexOptions.Compiled);
+
+    private static string CleanLog(string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return "";
+        return AnsiPattern.Replace(line, "").TrimEnd();
+    }
+
+    // 两次输出之间允许的最长空档：分析/采集阶段 3 分钟。
+    // 正常下载会持续打印进度，不会触发；节点连上后不返回数据的挂起则能被兜住。
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(3);
+
+    /// <summary>
+    /// 等待进程退出，但设一个"无输出看门狗"：连续 IdleTimeout 没有任何输出才算卡死。
+    /// 正常下载/采集会持续打印进度，不会被误杀。
+    /// 返回值：Exited=正常退出；Idle=空闲超时；Canceled=用户取消。
+    /// 三种情况都不在这里杀进程，由调用方统一处理（取消时也必须 Kill，否则 Python
+    /// 子进程会留在后台继续下载/写文件）。
+    /// </summary>
+    private enum WaitOutcome { Exited, Idle, Canceled }
+
+    private static async Task<WaitOutcome> WaitForExitAsync(
+        Process process, Func<long> lastOutputTicksUtc, TimeSpan idleTimeout, CancellationToken ct)
+    {
+        var startedTicks = DateTime.UtcNow.Ticks;
+        var noOutputTicks = startedTicks;
+        using var poll = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
+        {
+            while (!process.HasExited)
+            {
+                await Task.Delay(500, poll.Token).ConfigureAwait(false);
+                // stdout/stderr 回调在线程池线程写，这里在另一个线程读，必须用原子读写，
+                // 否则极端情况下读到旧值，把正常下载误判成卡死并 Kill。
+                var last = lastOutputTicksUtc();
+                if (last > noOutputTicks) noOutputTicks = last;
+                // 从启动算起给足宽限期；之后按最后一次输出算空闲。
+                var baseline = noOutputTicks == startedTicks ? startedTicks : noOutputTicks;
+                if (DateTime.UtcNow.Ticks - baseline >= idleTimeout.Ticks)
+                    return WaitOutcome.Idle;                // 空闲超时：判定卡死
+            }
+            return WaitOutcome.Exited;
+        }
+        catch (OperationCanceledException)
+        {
+            return WaitOutcome.Canceled;                    // 用户取消，交由调用方 Kill 并抛
+        }
+    }
+
+    private static async Task<int> RunAsync(
+        string exe, string args, string? workDir,
+        IProgress<string>? log, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo(exe, args)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+
+        if (workDir != null) psi.WorkingDirectory = workDir;
+
+        // 避免中文输出乱码
+        psi.Environment["PYTHONIOENCODING"] = "utf-8";
+        psi.Environment["PYTHONUTF8"] = "1";
+
+        using var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+
+        long lastOutputTicks = DateTime.UtcNow.Ticks;
+        void Note(string? line)
+        {
+            var s = CleanLog(line);
+            if (s.Length == 0) return;
+            Interlocked.Exchange(ref lastOutputTicks, DateTime.UtcNow.Ticks);
+            log?.Report(s);
+        }
+        process.OutputDataReceived += (_, e) => Note(e.Data);
+        process.ErrorDataReceived += (_, e) => Note(e.Data);
+
+        if (!process.Start()) throw new InvalidOperationException($"无法启动进程：{exe}");
+
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        var outcome = await WaitForExitAsync(process, () => Interlocked.Read(ref lastOutputTicks), IdleTimeout, ct);
+        if (outcome == WaitOutcome.Canceled)
+        {
+            // 与旧版行为一致：用户取消时杀掉整棵进程树，否则 Python 会继续下载/写文件。
+            try { process.Kill(entireProcessTree: true); } catch { }
+            throw new OperationCanceledException(ct);
+        }
+        if (outcome == WaitOutcome.Idle)
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+            log?.Report($"进程连续 {IdleTimeout.TotalMinutes:0} 分钟没有输出，已停止（可能是网络节点卡住）。请重试或换网络。");
+            return -1;
+        }
+
+        return process.ExitCode;
+    }
+
+    /// <summary>
+    /// 与 RunAsync 一样跑进程并把日志推给界面，但额外保留完整输出，
+    /// 供失败时把真实错误（而不是笼统提示）交给用户。
+    /// </summary>
+    private static async Task<(int Code, string Output)> RunWithOutputAsync(
+        string exe, string args, string? workDir,
+        IProgress<string>? log, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo(exe, args)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+
+        if (workDir != null) psi.WorkingDirectory = workDir;
+        psi.Environment["PYTHONIOENCODING"] = "utf-8";
+        psi.Environment["PYTHONUTF8"] = "1";
+
+        var output = new StringBuilder();
+        long lastOutputTicks = DateTime.UtcNow.Ticks;
+        void Collect(string? line)
+        {
+            var clean = CleanLog(line);
+            if (clean.Length == 0) return;
+            lock (output) { output.AppendLine(clean); }
+            Interlocked.Exchange(ref lastOutputTicks, DateTime.UtcNow.Ticks);
+            log?.Report(clean);
+        }
+
+        using var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        process.OutputDataReceived += (_, e) => Collect(e.Data);
+        process.ErrorDataReceived += (_, e) => Collect(e.Data);
+
+        if (!process.Start()) throw new InvalidOperationException($"无法启动进程：{exe}");
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        var outcome = await WaitForExitAsync(process, () => Interlocked.Read(ref lastOutputTicks), IdleTimeout, ct);
+        if (outcome == WaitOutcome.Canceled)
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+            throw new OperationCanceledException(ct);
+        }
+        if (outcome == WaitOutcome.Idle)
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+            log?.Report($"进程连续 {IdleTimeout.TotalMinutes:0} 分钟没有输出，已停止（可能是网络节点卡住）。请重试或换网络。");
+            return (-1, output.ToString());
+        }
+
+        return (process.ExitCode, output.ToString());
+    }
+
+    private static async Task<(int Code, string Output)> CaptureAsync(
+        string exe, string args, string? workDir, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo(exe, args)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+
+        if (workDir != null) psi.WorkingDirectory = workDir;
+        psi.Environment["PYTHONIOENCODING"] = "utf-8";
+
+        using var p = new Process { StartInfo = psi };
+        if (!p.Start()) return (-1, "无法启动进程：" + exe);
+
+        var stdout = p.StandardOutput.ReadToEndAsync(ct);
+        var stderr = p.StandardError.ReadToEndAsync(ct);
+
+        // --version 这类探测理应秒级返回；加超时兜底，避免异常解释器把探测阶段挂死。
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            await p.WaitForExitAsync(timeout.Token);
+            return (p.ExitCode, (await stdout) + (await stderr));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            try { p.Kill(entireProcessTree: true); } catch { }
+            return (-1, "探测超时（15 秒无响应）");
+        }
+    }
+
+    private static void CleanupOldScans(string keep)
+    {
+        try
+        {
+            var root = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "STAY-hackintosh");
+            var keepFull = Path.GetFullPath(keep);
+            var cutoff = DateTime.Now.AddHours(-2);
+            foreach (var dir in Directory.EnumerateDirectories(root, "scan-*"))
+            {
+                if (string.Equals(Path.GetFullPath(dir), keepFull,
+                        StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    // 只清理 2 小时前的旧扫描。此前"只留最近一次"的策略会在
+                    // 多开程序时把另一个窗口正在用的报告删掉，导致生成 EFI 报
+                    // "硬件报告无效或不存在"。
+                    var info = new DirectoryInfo(dir);
+                    if (info.LastWriteTime < cutoff)
+                        info.Delete(recursive: true);
+                }
+                catch { }
+            }
+        }
+        catch { }
+    }
+
+    private static string FirstLine(string text)
+    {
+        var line = text.Split('\n').FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? text;
+        return line.Length > 200 ? line[..200] : line.Trim();
+    }
+
+    /// <summary>取输出的最后几行：Traceback 的根因通常就在末尾。</summary>
+    private static string Tail(string text, int lines)
+    {
+        var parts = text.Split('\n')
+            .Select(l => l.TrimEnd('\r'))
+            .Where(l => !string.IsNullOrWhiteSpace(l))
+            .ToArray();
+        if (parts.Length == 0) return "（进程没有输出任何错误信息）";
+        var tail = parts.Skip(Math.Max(0, parts.Length - lines));
+        var joined = string.Join("\n", tail);
+        return joined.Length > 1200 ? joined[^1200..] : joined;
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+
+        foreach (var dir in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
+            Directory.CreateDirectory(dir.Replace(source, destination));
+
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var target = file.Replace(source, destination);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, true);
+        }
+    }
+
+    private static string BuildSummary(EnginePlan plan, string configPath)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine(LocalizationService.L("OpenCore EFI 生成记录"));
+        sb.AppendLine("========================");
+        sb.AppendLine($"时间            : {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        sb.AppendLine(LocalizationService.L("生成引擎        : OpCore-Simplify（未经修改的上游代码）"));
+        sb.AppendLine();
+        sb.AppendLine(LocalizationService.Lf("目标 macOS      : {0}", plan.MacOsDisplay));
+        sb.AppendLine($"SMBIOS          : {plan.Smbios}");
+        sb.AppendLine($"需要 OCLP       : {(plan.NeedsOclp ? "是" : "否")}");
+        sb.AppendLine(LocalizationService.Lf("原生支持区间     : {0}", plan.NativeRangeText));
+        sb.AppendLine(LocalizationService.Lf("OCLP 支持区间    : {0}", plan.OclpRangeText));
+        sb.AppendLine();
+        sb.AppendLine($"config.plist    : {(File.Exists(configPath) ? configPath : "（未找到）")}");
+        sb.AppendLine();
+        sb.AppendLine(LocalizationService.L("被禁用的设备："));
+        if (plan.DisabledDevices.Count == 0) sb.AppendLine("  （无）");
+        foreach (var item in plan.DisabledDevices) sb.AppendLine("  - " + item);
+        sb.AppendLine();
+        sb.AppendLine(LocalizationService.L("载入的 kext："));
+        foreach (var item in plan.Kexts) sb.AppendLine("  - " + item);
+        sb.AppendLine();
+        sb.AppendLine(LocalizationService.L("ACPI 补丁："));
+        foreach (var item in plan.AcpiPatches) sb.AppendLine("  - " + item);
+        sb.AppendLine();
+        sb.AppendLine(LocalizationService.L("网卡驱动：由引擎按 OpCore 原生规则处理"));
+        return sb.ToString();
+    }
+}

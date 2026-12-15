@@ -1,0 +1,984 @@
+{
+  "source": "https://chris1111.github.io/My-Simple-OC-Themes/",
+  "repo": "https://github.com/chris1111/My-Simple-OC-Themes",
+  "updated": "2026-11-27",
+  "count": 122,
+  "themes": [
+    {
+      "name": "Flavours-UEFI-CSM Theme Specially designed for laptops with UEFI CSM",
+      "tag": "New",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-UEFI-CSM.zip",
+      "img": "Flavours-UEFI-CSM.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-UEFI-CSM.png",
+      "date": "Oct 2026"
+    },
+    {
+      "name": "Flavours-NewAppleDisk",
+      "tag": "New",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-NewAppleDisk.zip",
+      "img": "Flavours-NewAppleDisk.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-NewAppleDisk.png",
+      "date": "May 2026"
+    },
+    {
+      "name": "Flavours-Fullicons",
+      "tag": "Icons",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Fullicons.zip",
+      "img": "Flavours-Fullicons.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Fullicons.png",
+      "date": ""
+    },
+    {
+      "name": "Minimal-Purple",
+      "tag": "Minimal",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Minimal-Purple.zip",
+      "img": "Minimal-Purple.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Minimal-Purple.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-OSX",
+      "tag": "Classic",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-OSX.zip",
+      "img": "Flavours-OSX.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-OSX.png",
+      "date": ""
+    },
+    {
+      "name": "Simple-Grey-Icon",
+      "tag": "Simple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Simple-Grey-Icon.zip",
+      "img": "Simple-Grey-Icon.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Simple-Grey-Icon.png",
+      "date": ""
+    },
+    {
+      "name": "Black-White",
+      "tag": "Mono",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Black-White.zip",
+      "img": "Black-White.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Black-White.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-AppleSet",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-AppleSet.zip",
+      "img": "Flavours-AppleSet.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-AppleSet.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-IconSet",
+      "tag": "Icons",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-IconSet.zip",
+      "img": "Flavours-IconSet.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-IconSet.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-OSX26",
+      "tag": "macOS 26",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-OSX26.zip",
+      "img": "Flavours-OSX26.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-OSX26.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-TahoeStyle",
+      "tag": "Tahoe",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-TahoeStyle.zip",
+      "img": "Flavours-TahoeStyle.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-TahoeStyle.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Tahoe26",
+      "tag": "Tahoe",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Tahoe26.zip",
+      "img": "Flavours-Tahoe26.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Tahoe26.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-ShadowSelected",
+      "tag": "Shadow",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-ShadowSelected.zip",
+      "img": "Flavours-ShadowSelected.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-ShadowSelected.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-IOSTahoe",
+      "tag": "iOS",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-IOSTahoe.zip",
+      "img": "Flavours-IOSTahoe.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-IOSTahoe.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-FullCollor",
+      "tag": "Color",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-FullCollor.zip",
+      "img": "Flavours-FullCollor.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-FullCollor.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-MacOSX",
+      "tag": "Classic",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-MacOSX.zip",
+      "img": "Flavours-MacOSX.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-MacOSX.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-macOS26",
+      "tag": "macOS 26",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-macOS26.zip",
+      "img": "Flavours-macOS26.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-macOS26.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Simply",
+      "tag": "Simple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Simply.zip",
+      "img": "Flavours-Simply.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Simply.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Glass",
+      "tag": "Glass",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Glass.zip",
+      "img": "Flavours-Glass.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Glass.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Tahoe",
+      "tag": "Tahoe",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Tahoe.zip",
+      "img": "Flavours-Tahoe.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Tahoe.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Luxury",
+      "tag": "Premium",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Luxury.zip",
+      "img": "Flavours-Luxury.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Luxury.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-TahoeDisk",
+      "tag": "Tahoe",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-TahoeDisk.zip",
+      "img": "Flavours-TahoeDisk.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-TahoeDisk.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-MyDisk",
+      "tag": "Disk",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-MyDisk.zip",
+      "img": "Flavours-MyDisk.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-MyDisk.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-AppleIcons",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-AppleIcons.zip",
+      "img": "Flavours-AppleIcons.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-AppleIcons.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-SimpleRond",
+      "tag": "Round",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-SimpleRond.zip",
+      "img": "Flavours-SimpleRond.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-SimpleRond.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Curvy",
+      "tag": "Curve",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Curvy.zip",
+      "img": "Flavours-Curvy.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Curvy.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-AppleBadge",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-AppleBadge.zip",
+      "img": "Flavours-AppleBadge.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-AppleBadge.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Sequoia",
+      "tag": "Sequoia",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Sequoia.zip",
+      "img": "Flavours-Sequoia.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Sequoia.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-MetalDisk",
+      "tag": "Metal",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-MetalDisk.zip",
+      "img": "Flavours-MetalDisk.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-MetalDisk.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Diamond",
+      "tag": "Diamond",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Diamond.zip",
+      "img": "Flavours-Diamond.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Diamond.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-NewDisk",
+      "tag": "Disk",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-NewDisk.zip",
+      "img": "Flavours-NewDisk.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-NewDisk.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-FrameApps",
+      "tag": "Frame",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-FrameApps.zip",
+      "img": "Flavours-FrameApps.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-FrameApps.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Apps",
+      "tag": "Apps",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Apps.zip",
+      "img": "Flavours-Apps.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Apps.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-AppleSlimA",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-AppleSlimA.zip",
+      "img": "Flavours-AppleSlimA.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-AppleSlimA.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-AppleSlim",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-AppleSlim.zip",
+      "img": "Flavours-AppleSlim.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-AppleSlim.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Apple15",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Apple15.zip",
+      "img": "Flavours-Apple15.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Apple15.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-IconA",
+      "tag": "Icons",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-IconA.zip",
+      "img": "Flavours-IconA.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-IconA.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-AppleBuild-3",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-AppleBuild-3.zip",
+      "img": "Flavours-AppleBuild-3.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-AppleBuild-3.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-AppleWave",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-AppleWave.zip",
+      "img": "Flavours-AppleWave.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-AppleWave.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-AppleBuild",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-AppleBuild.zip",
+      "img": "Flavours-AppleBuild.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-AppleBuild.png",
+      "date": ""
+    },
+    {
+      "name": "AppleDev",
+      "tag": "Dev",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/AppleDev.zip",
+      "img": "AppleDev.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/AppleDev.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-4D",
+      "tag": "4D",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-4D.zip",
+      "img": "Flavours-4D.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-4D.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-ShadowSquare",
+      "tag": "Shadow",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-ShadowSquare.zip",
+      "img": "Flavours-ShadowSquare.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-ShadowSquare.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-RoundSquare",
+      "tag": "Round",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-RoundSquare.zip",
+      "img": "Flavours-RoundSquare.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-RoundSquare.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-FadeDisk",
+      "tag": "Fade",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-FadeDisk.zip",
+      "img": "Flavours-FadeDisk.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-FadeDisk.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Disk",
+      "tag": "Disk",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Disk.zip",
+      "img": "Flavours-Disk.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Disk.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-iMac",
+      "tag": "iMac",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-iMac.zip",
+      "img": "Flavours-iMac.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-iMac.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Planet",
+      "tag": "Space",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Planet.zip",
+      "img": "Flavours-Planet.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Planet.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Stage",
+      "tag": "Stage",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Stage.zip",
+      "img": "Flavours-Stage.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Stage.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-FadeIcon",
+      "tag": "Fade",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-FadeIcon.zip",
+      "img": "Flavours-FadeIcon.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-FadeIcon.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-FadeEdge",
+      "tag": "Fade",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-FadeEdge.zip",
+      "img": "Flavours-FadeEdge.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-FadeEdge.png",
+      "date": ""
+    },
+    {
+      "name": "GreySimpleRond",
+      "tag": "Grey",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/GreySimpleRond.zip",
+      "img": "GreySimpleRond.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/GreySimpleRond.png",
+      "date": ""
+    },
+    {
+      "name": "Hacker",
+      "tag": "Hacker",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Hacker.zip",
+      "img": "Hacker.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Hacker.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Square",
+      "tag": "Square",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Square.zip",
+      "img": "Flavours-Square.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Square.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-AppleSquare",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-AppleSquare.zip",
+      "img": "Flavours-AppleSquare.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-AppleSquare.png",
+      "date": ""
+    },
+    {
+      "name": "AppleShadow",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/AppleShadow.zip",
+      "img": "AppleShadow.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/AppleShadow.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Incrusted",
+      "tag": "3D",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Incrusted.zip",
+      "img": "Flavours-Incrusted.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Incrusted.png",
+      "date": ""
+    },
+    {
+      "name": "ApplePurple",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/ApplePurple.zip",
+      "img": "ApplePurple.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/ApplePurple.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-AppleSide",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-AppleSide.zip",
+      "img": "Flavours-AppleSide.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-AppleSide.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Apple3D",
+      "tag": "3D",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Apple3D.zip",
+      "img": "Flavours-Apple3D.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Apple3D.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Apple",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Apple.zip",
+      "img": "Flavours-Apple.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Apple.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-ShadowRing",
+      "tag": "Shadow",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-ShadowRing.zip",
+      "img": "Flavours-ShadowRing.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-ShadowRing.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Christmas",
+      "tag": "Seasonal",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Christmas.zip",
+      "img": "Flavours-Christmas.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Christmas.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Form",
+      "tag": "Form",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Form.zip",
+      "img": "Flavours-Form.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Form.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-NLight",
+      "tag": "Neon",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-NLight.zip",
+      "img": "Flavours-NLight.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-NLight.png",
+      "date": ""
+    },
+    {
+      "name": "Apple-Fast",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Apple-Fast.zip",
+      "img": "Apple-Fast.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Apple-Fast.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Flash",
+      "tag": "Flash",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Flash.zip",
+      "img": "Flavours-Flash.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Flash.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Rainbow",
+      "tag": "Rainbow",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Rainbow.zip",
+      "img": "Flavours-Rainbow.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Rainbow.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-IOS",
+      "tag": "iOS",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-IOS.zip",
+      "img": "Flavours-IOS.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-IOS.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Titanium",
+      "tag": "Metal",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Titanium.zip",
+      "img": "Flavours-Titanium.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Titanium.png",
+      "date": ""
+    },
+    {
+      "name": "Titanium",
+      "tag": "Metal",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Titanium.zip",
+      "img": "Titanium.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Titanium.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-BlackWhite",
+      "tag": "Mono",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-BlackWhite.zip",
+      "img": "Flavours-BlackWhite.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-BlackWhite.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Dev",
+      "tag": "Dev",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Dev.zip",
+      "img": "Flavours-Dev.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Dev.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-IOSDark",
+      "tag": "iOS",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-IOSDark.zip",
+      "img": "Flavours-IOSDark.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-IOSDark.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-IOSWhite",
+      "tag": "iOS",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-IOSWhite.zip",
+      "img": "Flavours-IOSWhite.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-IOSWhite.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-GradientDark",
+      "tag": "Gradient",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-GradientDark.zip",
+      "img": "Flavours-GradientDark.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-GradientDark.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Silver",
+      "tag": "Silver",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Silver.zip",
+      "img": "Flavours-Silver.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Silver.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-R-B",
+      "tag": "Classic",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-R-B.zip",
+      "img": "Flavours-R-B.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-R-B.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Ring",
+      "tag": "Ring",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Ring.zip",
+      "img": "Flavours-Ring.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Ring.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-T",
+      "tag": "Minimal",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-T.zip",
+      "img": "Flavours-T.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-T.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Nice",
+      "tag": "Nice",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Nice.zip",
+      "img": "Flavours-Nice.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Nice.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-BlueFull",
+      "tag": "Blue",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-BlueFull.zip",
+      "img": "Flavours-BlueFull.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-BlueFull.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-BlueC",
+      "tag": "Blue",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-BlueC.zip",
+      "img": "Flavours-BlueC.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-BlueC.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Alt",
+      "tag": "Alt",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Alt.zip",
+      "img": "Flavours-Alt.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Alt.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Free",
+      "tag": "Free",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Free.zip",
+      "img": "Flavours-Free.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Free.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-OC",
+      "tag": "OC",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-OC.zip",
+      "img": "Flavours-OC.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-OC.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-OS",
+      "tag": "OS",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-OS.zip",
+      "img": "Flavours-OS.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-OS.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Drive",
+      "tag": "Drive",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Drive.zip",
+      "img": "Flavours-Drive.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Drive.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-PerfectOS",
+      "tag": "OS",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-PerfectOS.zip",
+      "img": "Flavours-PerfectOS.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-PerfectOS.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-SmoothGrad",
+      "tag": "Gradient",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-SmoothGrad.zip",
+      "img": "Flavours-SmoothGrad.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-SmoothGrad.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-C",
+      "tag": "Minimal",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-C.zip",
+      "img": "Flavours-C.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-C.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Sonoma14",
+      "tag": "Sonoma",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Sonoma14.zip",
+      "img": "Flavours-Sonoma14.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Sonoma14.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Ventura13",
+      "tag": "Ventura",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Ventura13.zip",
+      "img": "Flavours-Ventura13.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Ventura13.png",
+      "date": ""
+    },
+    {
+      "name": "AMD-Ryzen",
+      "tag": "AMD",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/AMD-Ryzen.zip",
+      "img": "AMD-Ryzen.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/AMD-Ryzen.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-CleanDark",
+      "tag": "Dark",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-CleanDark.zip",
+      "img": "Flavours-CleanDark.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-CleanDark.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Paper",
+      "tag": "Paper",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Paper.zip",
+      "img": "Flavours-Paper.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Paper.png",
+      "date": ""
+    },
+    {
+      "name": "NaturaliMac",
+      "tag": "Natural",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/NaturaliMac.zip",
+      "img": "https://user-images.githubusercontent.com/6248794/217108520-9b8fd2ff-11fd-4dfd-ba86-cdbc807fdb1a.png",
+      "preview": "https://user-images.githubusercontent.com/6248794/217108520-9b8fd2ff-11fd-4dfd-ba86-cdbc807fdb1a.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Magnifico",
+      "tag": "Animated",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Magnifico.zip",
+      "img": "https://user-images.githubusercontent.com/6248794/216704124-167c6d88-c244-426e-ba1a-a0882d67cae4.gif",
+      "preview": "https://user-images.githubusercontent.com/6248794/216704124-167c6d88-c244-426e-ba1a-a0882d67cae4.gif",
+      "date": ""
+    },
+    {
+      "name": "Flavours-AppleMonterey",
+      "tag": "Monterey",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-AppleMonterey.zip",
+      "img": "Flavours-AppleMonterey.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-AppleMonterey.png",
+      "date": ""
+    },
+    {
+      "name": "NaturalMacBook",
+      "tag": "Natural",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/NaturalMacBook.zip",
+      "img": "https://user-images.githubusercontent.com/6248794/215901767-bfc9da61-2c2c-4851-b2a7-5592a93486b5.gif",
+      "preview": "https://user-images.githubusercontent.com/6248794/215901767-bfc9da61-2c2c-4851-b2a7-5592a93486b5.gif",
+      "date": ""
+    },
+    {
+      "name": "PrimitiveMacDrive-3",
+      "tag": "Primitive",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/PrimitiveMacDrive-3.zip",
+      "img": "https://user-images.githubusercontent.com/6248794/212540372-60a193dc-7aef-4b77-a024-ba138435f15d.gif",
+      "preview": "https://user-images.githubusercontent.com/6248794/212540372-60a193dc-7aef-4b77-a024-ba138435f15d.gif",
+      "date": ""
+    },
+    {
+      "name": "PrimitiveMacDrive-2",
+      "tag": "Primitive",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/PrimitiveMacDrive-2.zip",
+      "img": "https://user-images.githubusercontent.com/6248794/212502148-c72b686a-c565-4eb5-be65-2a7a50442952.gif",
+      "preview": "https://user-images.githubusercontent.com/6248794/212502148-c72b686a-c565-4eb5-be65-2a7a50442952.gif",
+      "date": ""
+    },
+    {
+      "name": "PrimitiveMacDrive",
+      "tag": "Primitive",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/PrimitiveMacDrive.zip",
+      "img": "https://user-images.githubusercontent.com/6248794/212487344-d325e37a-f92e-40ff-8420-2d701556432f.gif",
+      "preview": "https://user-images.githubusercontent.com/6248794/212487344-d325e37a-f92e-40ff-8420-2d701556432f.gif",
+      "date": ""
+    },
+    {
+      "name": "Primitive-MacPro",
+      "tag": "Primitive",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Primitive-MacPro.zip",
+      "img": "https://user-images.githubusercontent.com/6248794/212458802-cc66afe6-3e93-4b6f-9eae-6014edc89fb3.gif",
+      "preview": "https://user-images.githubusercontent.com/6248794/212458802-cc66afe6-3e93-4b6f-9eae-6014edc89fb3.gif",
+      "date": ""
+    },
+    {
+      "name": "Primitive-MacProGrey",
+      "tag": "Primitive",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Primitive-MacProGrey.zip",
+      "img": "https://user-images.githubusercontent.com/6248794/212474861-dcf1b470-c8e3-4973-92b5-18434906ac27.gif",
+      "preview": "https://user-images.githubusercontent.com/6248794/212474861-dcf1b470-c8e3-4973-92b5-18434906ac27.gif",
+      "date": ""
+    },
+    {
+      "name": "PrimitiveMacPro",
+      "tag": "Primitive",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/PrimitiveMacPro.zip",
+      "img": "https://user-images.githubusercontent.com/6248794/212457498-f883ba95-efb1-45b2-8512-5c12a3181888.gif",
+      "preview": "https://user-images.githubusercontent.com/6248794/212457498-f883ba95-efb1-45b2-8512-5c12a3181888.gif",
+      "date": ""
+    },
+    {
+      "name": "PrimitiveMacProGrey",
+      "tag": "Primitive",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/PrimitiveMacProGrey.zip",
+      "img": "https://user-images.githubusercontent.com/6248794/212474862-be2e24ab-2619-4ae4-b723-76bfa1aa63b4.gif",
+      "preview": "https://user-images.githubusercontent.com/6248794/212474862-be2e24ab-2619-4ae4-b723-76bfa1aa63b4.gif",
+      "date": ""
+    },
+    {
+      "name": "Flavours-DarkSide",
+      "tag": "Dark",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-DarkSide.zip",
+      "img": "Flavours-DarkSide.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-DarkSide.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Gradient",
+      "tag": "Gradient",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Gradient.zip",
+      "img": "Flavours-Gradient.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Gradient.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Mountain",
+      "tag": "Nature",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Mountain.zip",
+      "img": "Flavours-Mountain.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Mountain.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-D",
+      "tag": "Minimal",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-D.zip",
+      "img": "Flavours-D.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-D.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Wonderfull",
+      "tag": "Art",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Wonderfull.zip",
+      "img": "Flavours-Wonderfull.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Wonderfull.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Frame",
+      "tag": "Frame",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Frame.zip",
+      "img": "Flavours-Frame.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Frame.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Blue",
+      "tag": "Blue",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Blue.zip",
+      "img": "Flavours-Blue.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Blue.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Design",
+      "tag": "Design",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Design.zip",
+      "img": "Flavours-Design.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Design.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-MacSystem",
+      "tag": "Mac",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-MacSystem.zip",
+      "img": "Flavours-MacSystem.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-MacSystem.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Border",
+      "tag": "Border",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Border.zip",
+      "img": "Flavours-Border.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Border.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-AppleCity",
+      "tag": "Apple",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-AppleCity.zip",
+      "img": "Flavours-AppleCity.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-AppleCity.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Mac",
+      "tag": "Mac",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Mac.zip",
+      "img": "Flavours-Mac.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Mac.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-MacOS13",
+      "tag": "Ventura",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-macOS13.zip",
+      "img": "Flavours-macOS13.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-macOS13.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-macIOS",
+      "tag": "iOS",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-macIOS.zip",
+      "img": "Flavours-macIOS.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-macIOS.png",
+      "date": ""
+    },
+    {
+      "name": "Flavours-Metallic",
+      "tag": "Metal",
+      "url": "https://github.com/chris1111/My-Simple-OC-Themes/releases/download/Archive_New-Themes/Flavours-Metallic.zip",
+      "img": "Flavours-Metallic.png",
+      "preview": "https://raw.githubusercontent.com/chris1111/My-Simple-OC-Themes/master/View%20Boot%200.7/Flavours-Metallic.png",
+      "date": ""
+    }
+  ]
+}

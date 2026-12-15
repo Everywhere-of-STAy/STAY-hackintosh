@@ -1,0 +1,27 @@
+# 编译产物
+**/bin/
+**/obj/
+**/.build/
+**/dist/
+
+# 临时 / 备份
+_engine_backup/
+tools/
+*.bak
+*.tmp
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.user
+*.suo
+
+# 系统
+Thumbs.db
+desktop.ini
+
+# 捐赠二维码属于工具资源，正常提交；引擎与运行时 zip 也属于构建资源，正常提交。

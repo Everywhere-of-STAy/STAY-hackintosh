@@ -1,0 +1,130 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>StayHackintosh</RootNamespace>
+    <AssemblyName>STAY-hackintosh</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <!-- 单文件发布需要 EnableMsixTooling=true，用于把 resources.pri 内嵌进 exe -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <Version>1.0.0</Version>
+    <Company>STAY-hackintosh</Company>
+    <Product>STAY-hackintosh</Product>
+    <!-- 使用自定义 Program.Main（见 Program.cs），禁用 XAML 生成的默认入口 -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+
+    <!--
+      真正的单文件发布：托管程序集 + 原生 DLL + 资源全部打包进一个 exe。
+
+      Windows App SDK 1.5+ 原生支持（1.6 已验证）。关键是把 IncludeAllContentForSelfExtract
+      保持为 true（SDK 默认值），让原生 DLL 也进包；运行时 SDK 自动注入的 ModuleInitializer
+      会设置 MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY=AppContext.BaseDirectory（解包临时目录），
+      配合 manifest 的 SxS 重定向，reg-free WinRT 激活就能在解包目录里找到 DLL。
+
+      旧版本上把这些置 false 是踩坑遗留；SDK 1.6 下已不再需要，反而会关掉单文件能力。
+    -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <!-- 单文件内置 .NET + WinAppSDK：开压缩后 97.5 MB（满足 100 MB 上限）。
+         不开压缩是 198 MB。压缩只在首次解包时多花几秒，换来体积减半。 -->
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+
+    <!--
+      关掉 ReadyToRun：R2R 会把 exe 从 97.5 MB 撑到 115 MB（违反 100 MB 上限），
+      而且单文件的主要耗时是首次解包 244 MB，R2R 省下的 JIT 时间在它面前可忽略。
+      热启动实测仍有 0.6 秒（含解包），属于秒开。
+    -->
+    <PublishReadyToRun>false</PublishReadyToRun>
+
+    <!-- 只保留中文界面资源（WinUI 的语言目录，其余 80 多个用不到） -->
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <!-- PGO 插桩会在启动后触发额外的后台重编译，对本工具没有收益，直接关掉 -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredPGO" Value="false" />
+  </ItemGroup>
+
+  <!--
+    WinUI 3 的 PRI 生成（MrtCore.PriGen.targets）依赖 VS 专有的 MSBuild 任务程序集：
+      Microsoft.Build.AppxPackage.dll
+      Microsoft.Build.Packaging.Pri.Tasks.dll
+    纯 .NET SDK（C:\dotnet8）里没有这两个文件，默认会去
+      <sdk>\Microsoft\VisualStudio\v17.0\AppxPackage\
+    找，从而报 MSB4062。这里直接把路径指到 VS Build Tools 的安装位置。
+    两个属性在 targets 里的定义都带 Condition="'$(...)' == ''"，所以此处赋值生效。
+  -->
+  <PropertyGroup Condition="Exists('C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Microsoft\VisualStudio\v17.0\AppxPackage\Microsoft.Build.AppxPackage.dll')">
+    <AppxMSBuildToolsPath>C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Microsoft\VisualStudio\v17.0\AppxPackage\</AppxMSBuildToolsPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="使用说明.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    Python 运行时与引擎全部内嵌进 exe：首次运行释放到 %LOCALAPPDATA%\STAY-hackintosh\runtime。
+    由 tools/make_embedded.py 生成，build.ps1 会在发布前自动重建。
+    LogicalName 必须显式指定，BundledRuntime 按此名称读取。
+  -->
+  <ItemGroup>
+    <!-- 只作为托管资源进 STAY-hackintosh.dll；若再被当成 Content 复制到发布目录，
+         单文件包里会同时出现 DLL 内嵌副本和独立文件副本，白白多出约 33 MB。 -->
+    <None Remove="Resources\PythonRuntime.zip;Resources\Engine.zip;Resources\manifest.json;Resources\donate_qr.jpg" />
+    <Content Remove="Resources\PythonRuntime.zip;Resources\Engine.zip;Resources\manifest.json;Resources\donate_qr.jpg" />
+    <EmbeddedResource Include="Resources\PythonRuntime.zip" LogicalName="StayHackintosh.Resources.PythonRuntime.zip" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <EmbeddedResource Include="Resources\Engine.zip" LogicalName="StayHackintosh.Resources.Engine.zip" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <EmbeddedResource Include="Resources\manifest.json" LogicalName="StayHackintosh.Resources.manifest.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <!-- 捐赠二维码：约 128 KB，作为嵌入资源进 DLL，不额外释放文件。 -->
+    <EmbeddedResource Include="Resources\donate_qr.jpg" LogicalName="StayHackintosh.Resources.donate_qr.jpg" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <!-- 多语言包：仅作托管资源进 DLL（几 KB），按 LogicalName 前缀由 LocalizationService 枚举加载。 -->
+    <EmbeddedResource Include="Resources\Lang\*.json"
+                      LogicalName="StayHackintosh.Resources.Lang.%(Filename)%(Extension)"
+                      CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+  <!--
+    engine/ 目录由 build.ps1 自己按规则复制。
+    如果不排除，SDK 的默认可复制项会把整个目录（含 .github、
+    __pycache__ 等运行时用不到的东西）原样带进发布输出。
+  -->
+  <ItemGroup>
+    <None Remove="engine\**" />
+    <Content Remove="engine\**" />
+    <!-- 项目内的 dist 是历史构建残留；默认 None 项会把它连同旧 exe/zip 一起塞进新单文件，
+         造成体积翻倍且越构建越大。发布产物统一放在工作区根目录的 dist。 -->
+    <None Remove="dist\**" />
+    <Content Remove="dist\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.2.0" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2270" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
+
+    <!--
+      WindowsAppSDK 2.2 的元包会顺带拉进 AI/ML、Widgets、WebView2 的原生库
+      （onnxruntime.dll 20MB、DirectML.dll 18MB 等）。本工具一行都没用这些 API，
+      但单文件发布会把它们一起塞进 exe，并且每次启动都释放到临时目录，
+      直接导致启动慢、体积大。这里只砍运行时资产，编译引用保持不动。
+    -->
+    <PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.1.70" ExcludeAssets="runtime;native;contentFiles;build;buildTransitive" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3719.77" ExcludeAssets="runtime;native;contentFiles;build;buildTransitive" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Widgets" Version="2.0.5" ExcludeAssets="runtime;native;contentFiles;build;buildTransitive" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.AI" Version="2.2.3" ExcludeAssets="runtime;native;contentFiles;build;buildTransitive" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.ML" Version="2.1.70" ExcludeAssets="runtime;native;contentFiles;build;buildTransitive" />
+  </ItemGroup>
+
+</Project>

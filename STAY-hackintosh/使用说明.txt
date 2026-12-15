@@ -1,0 +1,318 @@
+STAY-hackintosh 1.0.0
+=====================
+
+Windows 端的 OpenCore EFI 生成工具。EFI 的生成**完全由 OpCore-Simplify 完成**，
+本程序不含任何自己写的兼容性规则或 config.plist 拼装代码。
+
+
+一、发布形态（单文件，内置 .NET）
+------------
+STAY-hackintosh-1.0.0.zip（约 97 MB）里只有一个 STAY-hackintosh.exe：
+解压后双击即可，不需要安装 .NET、不需要 Python、不需要「首次运行.bat」，
+也不需要把一堆 DLL 放在同一个文件夹。拷贝时只拷这一个 exe 就行。
+
+    · 界面：标准 WinUI 3 原生标题栏与 Fluent 控件；设置页提供 14 套主题
+      （跟随系统 / 浅色 / 深色 + 11 套强调色），只换明暗与强调色，不改控件模板
+    · 体积：单个 exe 约 97.5 MB（低于 100 MB），内置全部运行依赖
+    · 依赖：.NET 8 运行时 + Windows App SDK 运行时 + Python 3.11.9 +
+      整个 OpCore 引擎，全部内嵌在 exe 里，目标机器什么都不用装
+
+首次启动说明（重要）：
+    单文件 exe 第一次运行时，要把内置运行时解包到
+        %TEMP%\.net\STAY-hackintosh\
+    实测约 20~45 秒（取决于磁盘速度和杀毒软件），期间是正常现象，
+    不是卡死。解包只发生一次，之后启动都是 0.6 秒左右。
+    如果换了新版本（exe 内容变了），会再解包一次。
+
+另：Python 运行时与引擎在首次运行时还会从 exe 释放到
+    %LOCALAPPDATA%\STAY-hackintosh\runtime
+（仅此一次，与上面的系统解包互不冲突）。
+
+
+二、运行环境
+------------
+1. Windows 10 1809 及以上（x64）
+2. Python：完全不需要，系统装没装都无所谓
+     · Python 3.11.9 解释器、wmi / pywin32 / certifi 依赖、
+       以及整个 OpCore-Simplify 引擎都内置在压缩包里
+     · 首次运行时自动释放到：
+         %LOCALAPPDATA%\STAY-hackintosh\runtime
+       之后直接复用；升级程序后会自动更新，全程不联网、不弹窗口、
+       不需要管理员权限，也不修改系统 PATH 或注册表
+     · 想手动检查，点第 1 步的「检查内置运行时」按钮
+3. 建议以管理员身份运行（dump ACPI 表需要权限）
+4. 首次生成 EFI 时仅需联网下载 kext：OpenCore 与 OcBinaryData 已随 exe 内置
+   · 内置的是 acidanthera 官方仓库 RELEASE 稳定版（当前 1.0.8），
+     不再联网下载、不再使用第三方分支或开发中构建；日志会打印实际版本号
+
+
+三、使用步骤
+------------
+1. 双击 STAY-hackintosh.exe（建议右键「以管理员身份运行」）
+2. 第 1 步「硬件检测」→ 点「检测硬件并分析」
+     · 先读本机 CPU / 主板 / 显卡 / 内存做概览
+     · 再由 Hardware-Sniffer 导出 Report.json 并 dump ACPI 表
+     · 最后交给 OpCore-Simplify 判定兼容性，自动跳到第 2 步
+3. 第 2 步「兼容性」→ 看 OpCore-Simplify 的判定结果
+     · 逐设备的兼容范围、被禁用的设备、需要的 kext、ACPI 补丁
+     · 想换 macOS 版本就在下拉框里选，会重新跑一遍同一套判定
+4. 第 3 步「自定义选项」→ 顶部四个子页，按需切换：
+     · 设备与驱动：GPU / 无线网卡 / 蓝牙组合，Intel Wi-Fi 驱动
+       （AirportItlwm / itlwm / laobamac），AMD 显卡驱动（NootRX /
+       WhateverGreen），Tahoe 音频方案（AppleALC+OCLP / +SimpleHDA），
+       Codec Layout ID，UEFI / Legacy
+       —— 候选名称和兼容说明全部是 OpCore 原版打印的原文
+     · SMBIOS 机型：候选与兼容区间来自 OpCore 的 mac_devices
+     · Kext：按 OpCore 的 category 分组，必需项不可取消
+     · ACPI 补丁：OpCore 自己算出的补丁清单
+     改完点「应用并重算」；不点也可以，生成 EFI 时会带上当前选择。
+     「恢复 OpCore 推荐」会清空所有自定义项。
+5. 点底部「下一步」进入独立的「网卡驱动」页 → 选择要用哪种驱动类型
+     （四个第三方无线网卡 / 隔空投送方案，见第七节），此页不在左侧侧边栏。
+6. 第 4 步「生成 EFI」→ 选输出目录，点「开始生成」
+     得到 EFI/OC/config.plist + Kexts + Drivers + ACPI
+     （生成日志里会列出本次实际生效的自定义项）
+7. 第 5 步「主题」→ 两个子页：
+     · DIY 主题：填名称 / 变体名 / 风格模板 / 强调色，点「生成主题」；再选自己的
+       背景 PNG、给任意启动项换 PNG / ICNS 图标，点「应用替换并预览」写入并看
+       启动菜单预览；最后点「应用到 EFI」。也可直接「生成并应用到 EFI」。
+     · 导入主题：选主题文件夹或 zip（也支持 OC Theme Studio 商店的 EFI 配置包），
+       先「查看内容」再「应用到 EFI」；也可从本地主题库或直接从 EFI 提取主题。
+8. 第 6 步「制作启动盘」→ 选 macOS 版本、探测镜像、选 U 盘，把第 4 步生成的
+   EFI 原样写入 U 盘。镜像用 OpenCorePkg 的 macrecovery 协议向 Apple 获取，
+   逐块验签；也可填本地已下好的 BaseSystem.dmg + chunklist 文件夹离线制作。
+
+补充工具（左侧侧边栏，不属于主流程步骤）：
+· 工具 · 系统内驱动：下载必须进 macOS 才能安装的驱动（显卡固件等），
+  默认存到 C:\STAY-hackintosh-drivers。
+· 工具 · USB 定制：解决 macOS 15 端口限制导致的 USB3 变 USB2、蓝牙/摄像头
+  失效、睡眠唤醒异常。全部在本机工具内完成，无需下载任何外部工具：
+    1) ①区点「探测本机端口」：工具用内置引擎读取本机 xHCI 控制器的真实端口
+       （端口号 / PCI 位置 / 速度 / Type-C / 已连接设备），约 1 秒。
+       逐个把 USB 设备插到每个物理口，每插一个就点「重新探测」，
+       工具会记住见过的设备并自动补全该口的类型。
+    2) 勾选要保留的口（macOS 每控制器最多 15 个，超了界面会提示），
+       给每个口选正确的物理类型：
+         0=USB2 Type-A，3=USB3 Type-A，8/9/10=Type-C，255=内部（蓝牙/摄像头
+         务必选 255）。
+    3) ②区选 EFI 根目录（可点「用刚生成的」）、填机型标识（默认 MacPro7,1
+       通用），点「生成并注入 EFI」：工具生成标准 USBMap.kext（Apple 原生
+       AppleUSBHostMergeProperties 格式，不依赖任何第三方 kext），复制进
+       EFI/OC/Kexts，改 config.plist 的 Kernel > Add，移除 USBInjectAll /
+       UTBDefault 等冲突项，原 config.plist 备份为 config.plist.pre-usbmap。
+    4) 把 EFI 拷到 U 盘进系统，逐个验证 USB 口的速度与功能。可随时点
+       「检查当前 EFI」看映射状态。
+    提示：端口「发现」这步（逐个插拔）必须在目标机上做，任何工具都无法
+    代替；本工具把探测、类型推断、生成、注入整合成一条龙。
+
+
+四、EFI 是怎么生成的
+--------------------
+engine/ocs.py 是一个**不含 EFI 逻辑**的驱动脚本，它把 upstream/OpCore-Simplify
+（原封不动的上游代码）当作库导入，照它自己 main() 的调用顺序跑：
+
+    select_hardware_report
+      -> CompatibilityChecker.check_compatibility
+      -> select_macos_version
+      -> HardwareCustomizer.hardware_customization
+      -> SMBIOS.select_smbios_model
+      -> ACPIGuru.select_acpi_patches
+      -> KextMaestro.select_required_kexts
+      -> SMBIOS.smbios_specific_options
+      -> gatheringFiles.gather_bootloader_kexts
+      -> build_opencore_efi            <-- EFI 由 OpCore-Simplify 自己生成
+
+驱动脚本只做两件事：把 OpCore-Simplify 本来要问用户的 input() 自动回答掉
+（运行时替换 utils.Utils.request_input，不改它任何一行源码），以及把结论导出成 JSON。
+
+所以界面上看到的兼容性结论，与实际生成的 EFI 是同一套判定，不存在两套规则。
+
+自定义选项同样不改上游：界面只把用户真正改过的项写进 --options JSON，驱动脚本在
+OpCore 完成它自己的全部判定之后，调用 OpCore 的 check_kext / uncheck_kext 应用选择。
+所以依赖补全、互斥组禁用、必需项不可取消这些规则全是它自己的；没改的项保持推荐值。
+点「应用并重算」后，第 2 步的兼容性结论与所有清单会同步刷新为该选择下的结果。
+
+
+五、英伟达显卡（NullMoth 驱动支持）
+--------------------------------------------
+OpCore-Simplify 把 Turing 及更新的 NVIDIA 卡一律判为「不支持」，显卡没有驱动时
+整台机器会被它直接拒绝（"You cannot install macOS without a supported GPU"）。
+
+本工具已把这部分能力整合进引擎（Scripts/extra_drivers/nvidia.py）：
+
+1. 判定：显卡型号在 NVIDIA 官方支持列表里（nvidia_gsp_ids.json，取自
+   open-gpu-kernel-modules 620.70.06，251 个型号）的独立显卡，标为
+   macOS 15 Sequoia ~ 26 Tahoe 可用，不再被禁用。
+   覆盖 GTX 16 系列、RTX 20/30/40/50 系列、Quadro RTX、TITAN RTX 等。
+2. 装机系统默认改为 macOS 15 Sequoia——该驱动在它上面测得最久。
+3. 生成 EFI 时按驱动实测配置写入 config.plist：
+     · boot-args：nvfb=1 nvaccel=1 nvfbheads=4 -nvkmsnosmooth
+                  amfi_get_out_of_my_way=0x1 amfi=0x80 ipc_control_port_options=0
+     · SIP（csr-active-config）= 430A0000（驱动的 kext 不是 Apple 签名）
+     · 装了 WhateverGreen 时补 gfxrst=4（避免开启显示驱动时 panic）
+     · 笔记本：给独显的 PCI 路径加 acpi-wake-type=1，否则 ACPI 会把独显断电
+     · Resizable BAR 的卡：ResizeAppleGpuBars=0、ResizeGpuBars=-1
+       （否则安装器在 "PCI configuration end" 之后黑屏）
+     · 强制选入 AMFIPass.kext（WindowServer 加载驱动的必要条件）
+4. 同时关掉上游那条「屏蔽 IONDRVSupport」的规则：屏蔽后、驱动装上之前，
+   Mac 会完全没有显示驱动，连安装器都进不去。
+
+注意：
+- 驱动本身不在 EFI 里，要在装完 macOS 之后安装
+  nullmoth-nvidia-3.0.tar.gz（从
+  github.com/nullmoth/nvidia-macos-driver/releases 获取，SHA-256 已固定校验）。
+- 这套驱动是实验性的。笔记本内屏若接在核显上（Optimus，没有 MUX 切换），
+  即使独显有驱动，内置屏幕在 macOS 下也不会亮；界面会给出提示。
+  部分机型需要在 BIOS 里切到「独显模式 / Discrete GPU」。
+- 卡在支持列表里但还没实测过的型号，界面会标注「尚未在该驱动上实测」。
+
+
+六、其他显卡（三个上游项目的实验性驱动）
+------------------------------------------
+第 2 步「兼容性」除了英伟达区块，还会按你的显卡显示下面三个项目之一。
+它们与 NullMoth 一样都是**系统层驱动**：本工具只负责让 OpCore 不再拒绝这台机器，
+并把 EFI 层该写的配置写好；真正的驱动要在装完 macOS 之后进系统安装。
+
+1. AMD Radeon 780M / 760M / 740M（Phoenix / Hawk Point, RDNA 3）
+   项目：github.com/luuumi-dev/nullarc
+   · OpCore 原本把这类 APU 判为「不支持的 GPU」，工具按该驱动实测的
+     macOS 26 Tahoe 区间放行，并把默认系统设为 Tahoe。
+   · 生成 EFI 时自动写入：boot-args（amfi=0x80 amfi_get_out_of_my_way=0x1
+     -amfipassbeta phxdebug=1）、SIP = 7F080000、SecureBootModel = Disabled，
+     并自动下载 PhxBringup.kext 放进 EFI/OC/Kexts 与 config.plist。
+   · 注意：amfi=0x80 会关掉全系统库校验，Safari / Apple TV+ 的 FairPlay 视频不可用。
+   · 进系统后解压驱动包，运行 sudo ./install.sh --windowserver，再重启两次。
+     外置屏 PHY 与 VCN 硬件解码仍在开发中。
+
+2. Intel Core Ultra / Arc（Meteor Lake / Arrow Lake / Alchemist）
+   项目：github.com/watchthelight-labs/WTLIntelGfx（驱动叫 XeGfx）
+   · 覆盖 PCI ID 7D67 / 7D51 / 7D55 等，OpCore 不认这些卡，工具按驱动
+     实测的 Tahoe / Sequoia 区间放行。
+   · 生成 EFI 时只加 boot-arg xegfx.nvram_trace=0（上游实测能显著减少长时间运行
+     的内核崩溃）。kext 不进 EFI/OC/Kexts——它在 macOS 里由 release 的
+     install.sh 装进 Auxiliary Kernel Collection，界面会列出完整命令。
+   · 注意：仍是测试驱动，Lunar Lake / Battlemage 需要 xe 驱动，暂不支持。
+
+3. Intel Iris Xe（Tiger Lake / Alder Lake / Raptor Lake）
+   项目：github.com/b00t0x/WhateverXe
+   · 这一类 OpCore-Simplify **原生已支持**， WhateverXe.kext 和
+     -allow3d -disablegfxfirmware -igfxdvmt 都由上游自己写好，EFI 无需改动。
+   · 界面显示它是为了告诉你进系统后还要装 WhateverXe Graphics 图形包与
+     AMFIAnchor；WhateverGreen 与 WhateverXe 不能同时启用。
+   · Meteor Lake（Xe-LPG）不在 WhateverXe 支持范围，要走上面的 XeGfx。
+
+兼容性页每个驱动区块都有「下载（加速）」按钮，用与镜像相同的 gitwarp 加速下载器
+把官方 release 包保存到 下载\HackintoshGPU 目录（WhateverXe 包带上游 SHA-256）。
+上游源码同样一行未改：放行只包装 CompatibilityChecker 的 GPU 检查，
+config.plist 的改动在 OpCore 生成 EFI 完成之后才叠加。
+
+
+七、第三方网卡 / 隔空投送驱动（四个可选方案）
+----------------------------------------------
+底部「下一步」进入独立的「网卡驱动」页，列出四个 OpCore 之外的方案，可单选一个，
+也可一个都不选（保持 OpCore 原生 Wi-Fi 驱动）。每个方案列出真实网卡名、支持系统、
+项目地址，并按当前目标 macOS 高亮推荐下载哪个包。
+页顶部的「选择要用的网卡驱动类型」下拉框与卡片单选同步，也可一个都不选
+（保持 OpCore 原生 Wi-Fi 驱动）。默认勾选「把选中的网卡驱动自动写入 EFI」：
+生成 EFI 时会自动下载所选方案按系统版本匹配的 kext、移除 OpCore 原来的
+Wi-Fi kext、加好 boot-args 和 Kernel Block，并把原 config.plist 备份成
+config.plist.pre-wifi；取消勾选则只下载驱动包、不改 EFI。
+选中后即写入选项，生成 EFI 时选择会带进生成说明.txt；下载按钮把官方 release 包
+（带上游 SHA-256 的会一并显示）存到 下载\HackintoshWiFi。
+
+  1. SimpleBCM（github.com/laobamac/SimpleBCM）—— Broadcom Wi-Fi
+     一个 SimpleBCM.kext 覆盖 Sonoma 14 / Sequoia 15 / Tahoe 26 / GoldenGate 27，
+     macOS 27 的 Wi-Fi 与隔空投送已内置。合入包内 config.fragment.plist、
+     删掉 IOSkywalkFamily 的 Kernel → Block 即可，Tahoe 可选 -sbcmawdlcc / -sbcmdma。
+
+  2. ForbiddenItlwm（github.com/retropineaple/ForbiddenItlwm）—— Intel Wi-Fi 6/6E + 隔空投送
+     AX200/201/210/211 等，支持 Tahoe 26.7.x / Sequoia 15.8.x / Sonoma 14.8.9。
+     每个 macOS build 一份专属 kext，必须和同系统的 BTLEAdvFixup.kext 配套，
+     boot-args 加 -btleadv；不要用 OCLP 的 Modern Wireless 根补丁。
+
+  3. AirportIntel（github.com/Kaixi2004/AirportIntel）—— Intel Wi-Fi + 隔空投送
+     基于 ForbiddenItlwm 的分支，只支持 Sonoma 14.8.9（实测 AX210）。
+     和 ForbiddenItlwm 二选一，不要同时加载；升级系统前先用原版 AirportItlwm 引导一次。
+
+  4. AirPort_RTW89（github.com/FranciumOS-org/AirPort_RTW89）—— Realtek Wi-Fi + 隔空投送
+     RTL8852BE/AE/CE、RTL8922DE 等 PCIe 卡（USB 版不支持），Sequoia 15 / Tahoe 26。
+     0.7.0 起默认开隔空投送和接力；需旧 Wi-Fi 栈三个 kext（IOSkywalkFamily /
+     IO80211FamilyLegacy / AMFIPass），SecureBootModel 设 Disabled。
+     推荐用包内 Kext Installer，它会自动备份 config.plist 为 .pre-airport-rtw89。
+     Realtek 有线网卡（RTL8111/8168/8125）同为 10EC，工具只按 PCI ID 白名单识别无线卡。
+
+重要：这四个方案都要**替换** OpCore 自己选好的 Wi-Fi kext，且部分按 macOS build 区分，
+装错就可能开不了机。默认由工具自动完成替换（可通过上面的复选框关闭）；
+无论自动还是手动，都请先备份 EFI、用 U 盘测试。这些驱动多为 AI 辅助编写的
+实验性内核驱动，风险自负。自动写入的记录与风险提示在输出目录的「网卡驱动已应用.txt」。
+
+
+主题：第 5 步「主题」独立成页，分为「DIY 主题」与「导入主题」。主题包可以是
+OC Theme Studio 导出的主题 zip，也可以是它商店的 EFI 配置包（含 oc-efi-manifest.json）。
+按该项目的规则只覆盖 Resources/Image/<变体>、Font、Label、Sound，并合并
+PickerMode / PickerVariant；序列号、MLB、NVRAM、Kext、Drivers 一律不动，写入前
+自动备份 Resources 与 config.plist。
+
+DIY 主题把主题放在 %LOCALAPPDATA%\STAY-hackintosh\Themes\<主题>\：
+  · theme.json 记录名称、变体名、风格、强调色、资源清单和启动项标签
+  · Resources/Image/<变体>/ 下是 Background.png / Selected.png / Cursor.png /
+    BtnFocus.png / Dot.png 与各启动项 .icns
+  · 「DIY 主题」用 Python 标准库直接绘制 PNG 与 ICNS（无需 Pillow）
+  · 换背景：选一张 PNG，写成 Background.png；换图标：选启动项再选 PNG / ICNS，
+    PNG 会被直接包成 ICNS（ic08，OpenCore 原生支持），同时留一份 PNG 在
+    Preview\ 供界面预览。点「应用替换并预览」生效，下方预览区显示背景与 7 个启动项图标。
+  · 图形主题需要 OpenCanopy 外部资源；若开机退回文字菜单，请给 EFI 配上
+    OpenCorePkg 自带的 Resources/Font 字体
+
+八、制作启动盘（OpenCorePkg macrecovery / getmacos）
+---------------------------------------------------
+第 6 步「制作启动盘」：选择第 4 步生成的 EFI 目录（生成成功后自动填入），
+选择 macOS 版本，刷新并选择 U 盘，点「开始制作」，在确认框里再次确认后才会清空 U 盘。
+
+  · 镜像下载使用 OpenCorePkg 的 macrecovery 协议（引擎内置实现）：
+    直接向 Apple 要 BaseSystem.dmg + BaseSystem.chunklist，chunklist 用 Apple
+    EFI ROM 公钥验签，每个数据块 SHA-256 校验，写完从 U 盘读回逐块复核。
+    写盘前会先探测 Apple 是否愿意提供镜像，避免先清空 U 盘才失败。
+  · 如果 Apple 拒绝当前网络（HTTP 403），可以在别的电脑上用 macrecovery
+    下好 BaseSystem.dmg + BaseSystem.chunklist，放到同一文件夹后在页面上选它。
+  · EFI 自动取自本工具第 4 步的输出，原样写到 U 盘根目录的 EFI 文件夹；
+    U 盘最终结构为 EFI/ + com.apple.recovery.boot/，与 Dortania Windows 指南一致。
+  · 磁盘安全规则：只认 USB 磁盘，跳过系统盘/离线盘/只读盘，
+    格式化前再次按型号、序列号、容量核对同一块 U 盘；超过 256 GB 需要单独勾选确认。
+  · 需要管理员权限；U 盘会被完全清空且不可恢复。
+
+
+九、关于下载加速
+----------------
+加速已做成独立外挂层（Services/DownloadAccelerator.cs 与
+engine/stayboot/transport.py）：引擎和界面只提交原始 GitHub URL，
+工具侧按实测速度依次尝试镜像，最后才直连。
+
+2026-12-05 本机 2 MB Range 实测顺序：
+  1. proxy.gitwarp.top  约 0.51 MB/s（默认）
+  2. gh.gitwarp.top     约 0.49 MB/s
+  3. gh-al.gitwarp.top  约 0.34 MB/s
+  4. gh-proxy.com / ghfast.top / ghproxy.net（慢但可作保底）
+  5. 其余节点与 GitHub 直连最后兜底
+
+gitwarp 网站接口常限流且会增加等待，默认不再先调用；所有下载都走同一套外挂规则。
+
+
+十、下载缓存
+------------
+OpenCorePkg 与 kext 缓存在：
+    %LOCALAPPDATA%\STAY-hackintosh\OCK_Files
+旧版缓存（%LOCALAPPDATA%\NullMoth\1401\OCK_Files）如存在仍可复用，
+不必重新下载。
+
+
+十一、已知限制
+--------------
+- 制作启动盘需要管理员权限和可用的 USB 设备
+- 生成的是 EFI 目录，需要自行拷贝到 U 盘的 EFI 分区
+- 全部 .NET 运行时与业务代码已经打包进单个 STAY-hackintosh.exe，但 Windows App SDK
+  的原生 DLL 必须与 exe 放在同一目录：unpackaged WinUI 3 的 reg-free WinRT 激活依赖
+  DLL 与 exe 的相对路径，塞进单文件会以 0x80040111 启动失败。所以请保持解压后的
+  目录结构不变，不要单独把 exe 拷走
+- 需要 OpenCore Legacy Patcher 的机型，驱动脚本会按「同意」处理，请自行确认风险
+- 该工具只负责生成配置，不保证任何具体硬件一定能装上 macOS
