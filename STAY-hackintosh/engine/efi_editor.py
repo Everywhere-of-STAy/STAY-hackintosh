@@ -28,6 +28,7 @@ patch JSON 结构（只需要包含要改的键）::
 下载失败只提示，不写入不存在的路径（OpenCore 会因此报错）。
 """
 import argparse
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -35,6 +36,7 @@ import plistlib
 import shutil
 import sys
 import tempfile
+import threading
 import urllib.request
 import zipfile
 
@@ -339,16 +341,62 @@ def _resolve_download_urls(key):
     return [url for _, url in assets[:4]]
 
 
+# 一次 save 里多个可选驱动并发预下载：先把结果按 key 存进这个缓存，
+# 安装阶段再串行落地（保持依赖顺序与 config 一致性），命中缓存就不重复下载。
+_download_cache = {}
+_download_cache_lock = threading.Lock()
+
+
 def _download_kext_zip(key, urls):
+    with _download_cache_lock:
+        cached = _download_cache.get(key)
+    if cached is not None:
+        _log("使用已下载缓存：{}".format(key))
+        return cached
     last_error = None
     for url in urls:
         try:
             _log("下载 {}：{}".format(key, url))
-            return _http_get(url, download=True), url
+            result = (_http_get(url, download=True), url)
+            with _download_cache_lock:
+                _download_cache[key] = result
+            return result
         except Exception as error:  # noqa: BLE001 - 逐节点回退
             last_error = error
             _log("  {} 下载失败：{}".format(key, error))
     raise RuntimeError("无法下载 {}：{}".format(key, last_error or "没有可用地址"))
+
+
+def _prefetch_optional_drivers(keys):
+    """并发预下载所有待装可选驱动的 zip；慢的网络操作并行做，失败的留给安装阶段报错。
+    key 列表来自 optional_patch，这里只解析地址并下载，不碰 config/plist。"""
+    jobs = []
+    for key in keys:
+        if key in _download_cache:
+            continue
+        try:
+            urls = _resolve_download_urls(key)
+        except Exception:  # noqa: BLE001 - 解析失败交给安装阶段报告
+            urls = []
+        if urls:
+            jobs.append((key, urls))
+    if not jobs:
+        return
+    _log("并发预下载 {} 个可选驱动…".format(len(jobs)))
+
+    def fetch(item):
+        key, urls = item
+        try:
+            return key, _download_kext_zip(key, urls)
+        except Exception as error:  # noqa: BLE001 - 让安装阶段重试并给出完整报错
+            _log("  {} 预下载失败：{}".format(key, error))
+            return key, None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, len(jobs))) as pool:
+        for key, result in pool.map(fetch, jobs):
+            if result is not None:
+                with _download_cache_lock:
+                    _download_cache[key] = result
 
 
 def _extract_kext_from_zip_path(zip_path, bundle_name, dest_root):
@@ -594,6 +642,8 @@ def save(args):
     if optional_patch.get("NootRX") and optional_patch.get("WhateverGreen"):
         optional_patch["WhateverGreen"] = False
         changes.append("GPU 冲突：已禁用 WhateverGreen（保留 NootRX）")
+    # 先把要下载的驱动并发拉回来（慢的网络并行），下面再串行安装保持依赖顺序。
+    _prefetch_optional_drivers([k for k, v in optional_patch.items() if v])
     visiting = set()
     for key, enabled in optional_patch.items():
         _install_optional_kext(key, enabled, cfg, kexts_dir, changes,

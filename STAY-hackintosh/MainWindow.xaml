@@ -1283,6 +1283,13 @@
                                   SelectionChanged="StickVersionCombo_SelectionChanged" />
                         <Button x:Name="BtnProbeImage" Content="检查镜像可下载" Click="BtnProbeImage_Click" />
                     </StackPanel>
+                    <!-- 明确告知：本工具直连 Apple 官方恢复服务器，国内网络即可下载，无需梯子/代理 -->
+                    <Border Background="{ThemeResource AccentFillColorTertiaryBrush}"
+                            BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="10" Padding="10">
+                        <TextBlock Text="✓ 本工具直连 Apple 官方服务器下载镜像，国内网络即可，无需梯子或代理。"
+                                   FontWeight="SemiBold" TextWrapping="Wrap" />
+                    </Border>
                     <TextBlock x:Name="StickProbeText" FontSize="12" TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 

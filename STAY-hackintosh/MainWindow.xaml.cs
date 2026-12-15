@@ -247,6 +247,13 @@ public sealed partial class MainWindow : Window
             if (!string.IsNullOrWhiteSpace(_lastEfiBuildDir) && string.IsNullOrWhiteSpace(ThemeEfiBox.Text))
                 ThemeEfiBox.Text = _lastEfiBuildDir;
         }
+        // 进入制作启动盘页时加载版本表与磁盘列表。此前这里漏了 image 分支，
+        // 只有"恢复上次页面"路径会加载，导致正常点进来时版本下拉框为空、
+        // _selectedDarwin 一直是默认值，探测与制作都被"请先选择 macOS 版本"拦下。
+        if (!_startupRestoring && tag == "image")
+        {
+            _ = EnsureStickListsAsync();
+        }
         // 页面内容渲染。启动恢复页面时不在构造期同步做，延后到首帧之后，
         // 这样窗口能先出现在屏幕上，页面的控件再补上。
         if (_startupRestoring)

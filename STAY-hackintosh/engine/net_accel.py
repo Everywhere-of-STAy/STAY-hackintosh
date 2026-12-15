@@ -42,6 +42,10 @@ _METADATA_MIRRORS = (
 
 _cache = {}
 _bad_nodes = set()
+# 进程内跨文件记住实测最快的镜像节点：生成一次 EFI 要下几十个 kext，
+# 若每个文件都从固定顺序的第一个节点试起，慢节点会被反复踩。首个文件
+# 成功后把该节点提到这里，后续所有文件直接优先用它。
+_fast_nodes = []
 _lock = threading.Lock()
 _installed = False
 
@@ -96,6 +100,14 @@ def _candidates(url, is_download=False):
         return list(cached)
 
     result = []
+    # 已验证最快的节点优先：生成一次 EFI 要下几十个不同 URL，_cache 按 URL 命中不到，
+    # 用 _fast_nodes 在跨文件的层面复用"实测可用且快"的节点，避免每个文件都从慢节点试起。
+    with _lock:
+        fast = list(_fast_nodes)
+    for prefix in fast:
+        candidate = prefix.rstrip("/") + "/" + url
+        if candidate not in result and _node_prefix(candidate) not in _bad_nodes:
+            result.append(candidate)
     # jsDelivr 放在最前：小 JSON/plist 走 CDN 最稳。
     for candidate in _jsdelivr_candidates(url):
         if candidate not in result and _node_prefix(candidate) not in _bad_nodes:
@@ -114,12 +126,18 @@ def _candidates(url, is_download=False):
 
 
 def _mark_working(url, candidate):
-    """把实际成功的节点提到缓存首位，后续请求不再重复踩坏节点。"""
+    """把实际成功的节点提到缓存首位，并在跨文件层面记住这个快节点。"""
+    prefix = _node_prefix(candidate)
     with _lock:
         items = _cache.get(url)
-        if not items or candidate not in items:
-            return
-        _cache[url] = [candidate] + [x for x in items if x != candidate]
+        if items and candidate in items:
+            _cache[url] = [candidate] + [x for x in items if x != candidate]
+        # 只有镜像前缀才跨文件复用；直连原始 URL 不是通用节点，跳过。
+        if prefix in _MIRRORS and prefix not in _bad_nodes:
+            if prefix in _fast_nodes:
+                _fast_nodes.remove(prefix)
+            _fast_nodes.insert(0, prefix)
+            del _fast_nodes[4:]  # 只记前 4 个，避免列表无限增长
 
 
 def _accelerated_urlopen(request, *args, **kwargs):
