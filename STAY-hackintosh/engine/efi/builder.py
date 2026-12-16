@@ -88,6 +88,41 @@ def _kernel_add_entries(cfg, kexts, efi_dir, logger=log):
     return entries
 
 
+def _write_driver_readme(target_dir, plan, downloaded, logger):
+    """为下载好的系统内驱动写安装说明，标注最优方案与安装方式。"""
+    from . import data
+
+    by_key = {}
+    for spec in (plan.get("system_drivers") or []):
+        if isinstance(spec, dict):
+            by_key[spec.get("key")] = spec
+    lines = [
+        "系统内驱动（进入 macOS 后安装）",
+        "=" * 40,
+        "",
+        "本目录由 STAY-hackintosh 按你的硬件自动挑选，只保留每个类别的最优方案。",
+        "这些驱动不能只靠 EFI 注入，需要在装好 macOS 后按对应项目说明安装。",
+        "安装前请先备份现有 EFI（可用工具里的「修复 EFI」功能回滚）。",
+        "",
+    ]
+    for item in downloaded:
+        spec = by_key.get(item["key"], {})
+        lines.append("- {}".format(item["name"]))
+        lines.append("  项目：{}".format(spec.get("project", "")))
+        lines.append("  适用：{}".format(spec.get("title", item["key"])))
+        if spec.get("why"):
+            lines.append("  说明：{}".format(spec.get("why")))
+        lines.append("")
+    readme = os.path.join(target_dir, "安装说明.txt")
+    try:
+        with open(readme, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines))
+        logger("  [系统驱动] 已写入安装说明：{}".format(readme))
+    except OSError as exc:
+        logger("  [系统驱动] 写说明失败：{}".format(exc))
+    return readme
+
+
 def build(args, plan, logger=log):
     from . import data
 
@@ -115,6 +150,13 @@ def build(args, plan, logger=log):
     config_path = os.path.join(efi_dir, "OC", "config.plist")
     config.write_config(config_path, cfg)
 
+    # 特定硬件的「系统内驱动」：把最优匹配的安装包下载到输出目录，随 EFI 一起交付。
+    # 这些是进 macOS 后安装的包（dmg/zip/tar.gz），不放进 EFI/OC/Kexts。
+    sysdrv_dir = os.path.join(output, "系统内驱动")
+    downloaded = downloader.download_system_drivers(plan, sysdrv_dir, logger)
+    if downloaded:
+        _write_driver_readme(sysdrv_dir, plan, downloaded, logger)
+
     nvram = cfg.get("NVRAM", {}).get("Add", {}).get(config.BOOT_GUID, {})
     plan.update({
         "stage": "built",
@@ -123,6 +165,8 @@ def build(args, plan, logger=log):
         "result_dir": output,
         "efi_dir": efi_dir,
         "changes": changes,
+        "system_drivers_dir": sysdrv_dir,
+        "system_drivers_downloaded": downloaded,
         "boot_args": str(nvram.get("boot-args") or "").split(),
         "unavailable_kexts": plan.get("unavailable_kexts", []) + failed,
         "config_model": "",

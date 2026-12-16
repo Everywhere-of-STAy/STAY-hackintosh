@@ -190,6 +190,12 @@ public sealed class SystemDriverInfo
     /// <summary>当前硬件是否命中该驱动；仅作提示，所有包都可下载。</summary>
     [JsonPropertyName("matched")] public bool Matched { get; set; }
 
+    /// <summary>同类驱动里的最优方案（推荐安装这一个）。</summary>
+    [JsonPropertyName("recommended")] public bool Recommended { get; set; }
+
+    /// <summary>已被更优同类驱动替代，无需重复安装。</summary>
+    [JsonPropertyName("superseded")] public bool Superseded { get; set; }
+
     [JsonIgnore]
     public IReadOnlyList<GpuDriverPackage> AllPackages =>
         Packages.Count > 0 ? Packages : new[] { Package };

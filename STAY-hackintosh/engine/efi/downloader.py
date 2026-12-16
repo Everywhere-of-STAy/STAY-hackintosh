@@ -205,3 +205,79 @@ def apply_kexts(plan, bundles, efi_dir, logger=print):
 
     plan["kexts"] = selected
     return selected
+
+
+def _safe_filename(name):
+    """去掉路径分隔符，避免下载名写坏目录。"""
+    return str(name).replace("\\", "_").replace("/", "_").strip() or "driver.bin"
+
+
+def _download_any(package, destination, logger):
+    """下载任意格式（zip/dmg/tar.gz）的系统内驱动，不校验 ZIP。"""
+    url = str(package.get("url") or "")
+    if not url:
+        return None
+    if os.path.isfile(destination) and os.path.getsize(destination) > 1024:
+        return destination
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    fd, part = tempfile.mkstemp(prefix="stay-drv-", suffix=".part", dir=os.path.dirname(destination))
+    os.close(fd)
+    try:
+        logger("  [系统驱动] 下载 {}".format(os.path.basename(destination)))
+        with _open_download(url) as response, open(part, "wb") as handle:
+            shutil.copyfileobj(response, handle, 1024 * 1024)
+        if os.path.getsize(part) < 1024:
+            raise RuntimeError("下载内容过小")
+        os.replace(part, destination)
+        return destination
+    except Exception as exc:
+        logger("  [系统驱动] {} 下载失败：{}".format(package.get("name", url), exc))
+        return None
+    finally:
+        try:
+            if os.path.exists(part):
+                os.unlink(part)
+        except OSError:
+            pass
+
+
+def download_system_drivers(plan, target_dir, logger=print):
+    """把最优匹配的「系统内驱动」包下载到 target_dir，随 EFI 一起交付。
+
+    只下载 recommended/matched 的驱动（最优方案），跳过的同类驱动不重复下载。
+    返回 [(driver_key, 本地路径), ...]。
+    """
+    drivers = []
+    for spec in (plan.get("system_drivers") or []):
+        if not isinstance(spec, dict) or not spec.get("matched"):
+            continue
+        if spec.get("superseded"):
+            continue
+        packages = list(spec.get("packages") or [])
+        primary = spec.get("package") or {}
+        if primary and primary not in packages:
+            packages.insert(0, primary)
+        for package in packages:
+            if isinstance(package, dict) and package.get("url"):
+                drivers.append((spec.get("key", "driver"), package))
+
+    if not drivers:
+        return []
+
+    os.makedirs(target_dir, exist_ok=True)
+    results = []
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+        futures = {}
+        for key, package in drivers:
+            filename = _safe_filename(package.get("name") or (str(package.get("url", "")).rsplit("/", 1)[-1]))
+            destination = os.path.join(target_dir, filename)
+            futures[pool.submit(_download_any, package, destination, logger)] = (key, destination)
+        for future in as_completed(futures):
+            key, destination = futures[future]
+            try:
+                path = future.result()
+                if path:
+                    results.append({"key": key, "path": path, "name": os.path.basename(path)})
+            except Exception as exc:
+                logger("  [系统驱动] {} 异常：{}".format(key, exc))
+    return results
