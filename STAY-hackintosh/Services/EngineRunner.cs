@@ -6,7 +6,7 @@ using StayHackintosh.Models;
 
 namespace StayHackintosh.Services;
 
-/// <summary>一次硬件扫描的结果：Hardware-Sniffer 导出的 Report.json 与 ACPI 转储。</summary>
+/// <summary>一次硬件扫描的结果：自研采集器导出的 Report.json 与 ACPI 转储。</summary>
 public sealed class EngineSession
 {
     public required string WorkRoot { get; init; }
@@ -15,14 +15,15 @@ public sealed class EngineSession
 }
 
 /// <summary>
-/// 调用 OpCore-Simplify 生成 EFI。
+/// 调用 STAY 独立 EFI 引擎生成 EFI。
 ///
-/// 本类**不含任何 EFI 生成或兼容性判断逻辑**。EFI 的每一步都由 OpCore-Simplify 自己做：
-///   - 硬件报告：upstream/Hardware-Sniffer（OpCore-Simplify 官方配套的采集器）
-///   - 兼容性、SMBIOS、kext、ACPI 补丁、config.plist：engine/ocs.py 里直接 import
-///     upstream/OpCore-Simplify 的类（原封不动），照它 main() 的顺序调用
-///
-/// ocs.py 只是把那几个交互式 input() 自动回答掉，并把结论导出成 JSON。
+/// 引擎目录按职责分类：
+///   - efi/      独立 EFI 生成引擎（不调用 OpCore-Simplify）
+///   - boot/     启动盘制作
+///   - tools/    EFI 编辑、SSDT、USBMap、主题
+///   - net/      国内下载加速
+///   - hw/       自研硬件采集器（仅系统 CIM/WMI，无第三方依赖）
+///   - assets/   内置 OpenCorePkg 官方资产
 /// </summary>
 public static class EngineRunner
 {
@@ -60,8 +61,9 @@ public static class EngineRunner
             foreach (var candidate in candidates)
             {
                 var full = Path.GetFullPath(candidate);
-                if (File.Exists(Path.Combine(full, "ocs.py")) &&
-                    Directory.Exists(Path.Combine(full, "upstream", "OpCore-Simplify")))
+                if (File.Exists(Path.Combine(full, "efi", "cli.py")) &&
+                    File.Exists(Path.Combine(full, "hw", "scanner.py")) &&
+                    File.Exists(Path.Combine(full, "hw", "collect.ps1")))
                 {
                     _engineRootCache = full;
                     return full;
@@ -105,13 +107,13 @@ public static class EngineRunner
 
     /// <summary>
     /// 生成 runpy 启动参数：embeddable Python 的 ._pth 模式不把脚本目录加入 sys.path，
-    /// 直接 python script.py 会 import 不到同目录模块（Hardware-Sniffer 就栽在这里）。
+    /// 直接 python script.py 会 import 不到同目录模块（嵌入运行时常见坑）。
     /// 这里显式把脚本目录插到 sys.path[0]，再用 runpy 执行。
     /// </summary>
     internal static string WrapScript(string script, string args)
     {
         // embeddable Python 的 ._pth 模式不会把脚本目录加入 sys.path，直接
-        // python script.py 会 import 不到同目录模块（Hardware-Sniffer 就栽在这里）。
+        // python script.py 会 import 不到同目录模块（嵌入运行时常见坑）。
         // 这里用 runpy 执行，并把脚本目录插到 sys.path[0]。
         // 路径与参数全部 Base64 编码后传进 -c 代码，彻底避开引号/空格/括号的转义问题；
         // 代码本身是固定 ASCII，不含任何用户输入。
@@ -157,19 +159,19 @@ public static class EngineRunner
         if (python == null) return "内置运行时释放失败 —— 请检查磁盘空间后重试。";
 
         var engine = ResolveEngineRoot();
-        if (engine == null) return "内置引擎不可用（缺少 ocs.py）。请重新下载本程序。";
+        if (engine == null) return "内置引擎不可用（缺少 efi/cli.py）。请重新下载本程序。";
 
-        var script = Path.Combine(engine, "ocs.py");
+        var script = Path.Combine(engine, "efi", "cli.py");
         var (code, output) = await CaptureAsync(python, WrapScript(script, "--help"), engine, CancellationToken.None);
         if (code != 0) return $"引擎无法运行：{FirstLine(output)}";
 
-        return $"就绪 · 内置 Python {PythonInstaller.Version} · OpCore-Simplify 已就位 · 缓存 {CacheDir()}";
+        return $"就绪 · 内置 Python {PythonInstaller.Version} · STAY EFI 引擎已就位 · 缓存 {CacheDir()}";
     }
 
     public static string CacheDir() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "STAY-hackintosh", "OCK_Files");
 
-    // ── 1. 采集硬件报告（Hardware-Sniffer，OpCore-Simplify 官方采集器） ───────
+    // ── 1. 采集硬件报告（STAY 自研采集器） ───────────────────────────────────
     public static async Task<EngineSession> ScanHardwareAsync(IProgress<string>? log = null, CancellationToken ct = default)
     {
         var python = await PythonInstaller.EnsureAsync(log, ct)
@@ -177,26 +179,24 @@ public static class EngineRunner
         var engine = ResolveEngineRoot()
                      ?? throw new InvalidOperationException("内置引擎不可用。请重新下载本程序。");
 
-        var snifferDir = Path.Combine(engine, "upstream", "Hardware-Sniffer");
-        var sniffer = Path.Combine(snifferDir, "Hardware-Sniffer-CLI.py");
-        if (!File.Exists(sniffer))
-            throw new FileNotFoundException("缺少 Hardware-Sniffer-CLI.py", sniffer);
+        var scanner = Path.Combine(engine, "hw", "scanner.py");
+        if (!File.Exists(scanner))
+            throw new FileNotFoundException("缺少 hw/scanner.py", scanner);
 
         var work = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "STAY-hackintosh", "scan-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
         Directory.CreateDirectory(work);
 
-        log?.Report(LocalizationService.L("[1/3] 采集硬件（Hardware-Sniffer，需要管理员权限才能 dump ACPI）…"));
+        log?.Report(LocalizationService.L("[1/3] 采集硬件（自研采集器，需要管理员权限才能 dump ACPI）…"));
 
-        // 工作目录设为引擎根目录：Hardware-Sniffer 从 cwd 找 acpidump.exe，
-        // 放在它自己的目录里会找不到，转而联网重下。
-        var args = WrapScript(sniffer, $"-e -o \"{work}\"");
+        // 自研采集器用 engine/assets 下的绝对路径找 acpidump.exe，工作目录用 engine 即可。
+        var args = WrapScript(scanner, $"-e -o \"{work}\"");
         var (code, output) = await RunWithOutputAsync(python, args, engine, log, ct);
 
         if (code != 0)
         {
-            // 上游 CLI 的退出码：1 参数/启动、3 采集、4 报告、5 ACPI。
+            // 自研采集器的退出码：1 参数/启动、3 采集、4 报告、5 ACPI。
             // 只有 5 才是权限问题。
             var hint = code switch
             {
@@ -215,10 +215,10 @@ public static class EngineRunner
 
         var reportJson = Directory.EnumerateFiles(work, "Report.json", SearchOption.AllDirectories).FirstOrDefault()
                          ?? Directory.EnumerateFiles(work, "*.json", SearchOption.AllDirectories).FirstOrDefault()
-                         ?? throw new FileNotFoundException("Hardware-Sniffer 没有生成 Report.json。");
+                         ?? throw new FileNotFoundException("自研采集器没有生成 Report.json。");
 
         var acpiDir = Directory.EnumerateDirectories(work, "ACPI", SearchOption.AllDirectories).FirstOrDefault()
-                      ?? throw new DirectoryNotFoundException("Hardware-Sniffer 没有导出 ACPI 目录。");
+                      ?? throw new DirectoryNotFoundException("自研采集器没有导出 ACPI 目录。");
 
         log?.Report(LocalizationService.Lf("    报告 : {0}", reportJson));
         log?.Report($"    ACPI : {acpiDir}");
@@ -226,14 +226,14 @@ public static class EngineRunner
         return new EngineSession { WorkRoot = work, ReportJson = reportJson, AcpiDir = acpiDir };
     }
 
-    // ── 2. 兼容性分析（OpCore-Simplify 自己的判定） ──────────────────────────
+    // ── 2. 兼容性分析（独立 EFI 引擎） ─────────────────────────────────────
     public static Task<EnginePlan> AnalyzeAsync(
         EngineSession session, string? macosDarwin = null,
         IProgress<string>? log = null, CancellationToken ct = default,
         EngineOptions? options = null)
         => RunDriverAsync("analyze", session, null, macosDarwin, options, log, ct);
 
-    // ── 3. 生成 EFI（OpCore-Simplify 自己的 build_opencore_efi） ─────────────
+    // ── 3. 生成 EFI（独立 EFI 引擎） ───────────────────────────────────────
     public static async Task<EnginePlan> BuildAsync(
         EngineSession session, string outputRoot, string? macosDarwin = null,
         IProgress<string>? log = null, CancellationToken ct = default,
@@ -248,7 +248,7 @@ public static class EngineRunner
         var produced = Directory.Exists(Path.Combine(temp, "EFI"))
             ? Path.Combine(temp, "EFI")
             : Directory.EnumerateDirectories(temp, "EFI", SearchOption.AllDirectories).FirstOrDefault()
-              ?? throw new InvalidOperationException("OpCore-Simplify 没有产出 EFI 目录。");
+              ?? throw new InvalidOperationException("EFI 引擎没有产出 EFI 目录。");
 
         log?.Report(LocalizationService.L("    复制 EFI 到输出目录…"));
         var target = Path.Combine(outputRoot, "EFI");
@@ -301,7 +301,7 @@ public static class EngineRunner
         if (!string.IsNullOrWhiteSpace(outDir)) scriptArgs.Append(" --out \"").Append(outDir).Append('"');
         if (!string.IsNullOrWhiteSpace(macosDarwin)) scriptArgs.Append(" --macos ").Append(macosDarwin);
 
-        // 用户自定义选项写成临时 JSON 交给引擎；引擎仍然用 OpCore 自己的规则应用它们。
+        // 用户自定义选项写成临时 JSON 交给独立引擎应用。
         var optionsFile = "";
         if (options != null && options.HasAny)
         {
@@ -310,11 +310,11 @@ public static class EngineRunner
             await File.WriteAllTextAsync(optionsFile, JsonSerializer.Serialize(options, JsonOptions), ct);
             scriptArgs.Append(" --options \"").Append(optionsFile).Append('"');
         }
-        var args = WrapScript(Path.Combine(engine, "ocs.py"), scriptArgs.ToString());
+        var args = WrapScript(Path.Combine(engine, "efi", "cli.py"), scriptArgs.ToString());
 
         log?.Report(command == "build"
-            ? "[3/3] 调用 OpCore-Simplify 生成 EFI（OpenCore 已内置，仅下载 kext）…"
-            : "[2/3] 调用 OpCore-Simplify 做兼容性判定…");
+            ? "[3/3] 调用 STAY EFI 引擎生成 EFI（OpenCore 已内置，仅下载 kext）…"
+            : "[2/3] 调用 STAY EFI 引擎做兼容性判定…");
 
         var code = await RunAsync(python, args.ToString(), engine, log, ct);
 
@@ -327,7 +327,7 @@ public static class EngineRunner
             }
             catch (JsonException ex)
             {
-                throw new InvalidOperationException("无法解析 OpCore-Simplify 的输出：" + ex.Message);
+                throw new InvalidOperationException("无法解析 EFI 引擎的输出：" + ex.Message);
             }
             finally
             {
@@ -340,10 +340,10 @@ public static class EngineRunner
         }
 
         if (plan == null)
-            throw new InvalidOperationException($"OpCore-Simplify 没有返回结果（退出码 {code}），请看上方日志。");
+            throw new InvalidOperationException($"EFI 引擎没有返回结果（退出码 {code}），请看上方日志。");
 
         if (!plan.Ok || code != 0)
-            throw new InvalidOperationException("OpCore-Simplify 执行失败："
+            throw new InvalidOperationException("EFI 引擎执行失败："
                 + (string.IsNullOrWhiteSpace(plan.Error) ? $"退出码 {code}" : plan.Error));
 
         log?.Report(LocalizationService.Lf("    目标系统 : {0}", plan.MacOsDisplay));
@@ -359,8 +359,8 @@ public static class EngineRunner
         var python = await PythonInstaller.EnsureAsync(log, ct)
                      ?? throw new InvalidOperationException("未找到 Python 3，且自动安装失败。");
         var engine = ResolveEngineRoot() ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
-        var script = Path.Combine(engine, "theme_studio.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/theme_studio.py", script);
+        var script = Path.Combine(engine, "tools", "theme_studio.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/tools/theme_studio.py", script);
         return await RunAsync(python, WrapScript(script, args), engine, log, ct);
     }
 
@@ -383,8 +383,8 @@ public static class EngineRunner
                      ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
         var engine = ResolveEngineRoot()
                      ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
-        var script = Path.Combine(engine, "usbmap.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/usbmap.py", script);
+        var script = Path.Combine(engine, "tools", "usbmap.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/tools/usbmap.py", script);
         return await RunAsync(python, WrapScript(script, args), engine, log, ct);
     }
 
@@ -399,8 +399,8 @@ public static class EngineRunner
                      ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
         var engine = ResolveEngineRoot()
                      ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
-        var script = Path.Combine(engine, "ocs.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/ocs.py", script);
+        var script = Path.Combine(engine, "efi", "cli.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/efi/cli.py", script);
         return await RunAsync(python, WrapScript(script, args), engine, log, ct);
     }
 
@@ -415,8 +415,8 @@ public static class EngineRunner
                      ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
         var engine = ResolveEngineRoot()
                      ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
-        var script = Path.Combine(engine, "efi_editor.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/efi_editor.py", script);
+        var script = Path.Combine(engine, "tools", "efi_editor.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/tools/efi_editor.py", script);
 
         var resultFile = Path.Combine(Path.GetTempPath(),
             $"stay-efi-{command}-{Guid.NewGuid():N}.json");
@@ -429,6 +429,20 @@ public static class EngineRunner
                 patchFile = Path.Combine(Path.GetTempPath(), $"stay-efi-patch-{Guid.NewGuid():N}.json");
                 File.WriteAllText(patchFile, patchJson ?? "{}");
                 args += $" --patch \"{patchFile}\"";
+            }
+            else if (command == "oc-set")
+            {
+                // OC 编辑器：edits 是 [{path,type,value}, ...]，走 --edits 传入。
+                patchFile = Path.Combine(Path.GetTempPath(), $"stay-oc-edits-{Guid.NewGuid():N}.json");
+                File.WriteAllText(patchFile, patchJson ?? "{\"edits\":[]}");
+                args += $" --edits \"{patchFile}\"";
+            }
+            else if (command == "oc-edit")
+            {
+                // OC 编辑器结构操作：ops 是 [{op,parent,path,key,type,value,new_key}, ...]。
+                patchFile = Path.Combine(Path.GetTempPath(), $"stay-oc-ops-{Guid.NewGuid():N}.json");
+                File.WriteAllText(patchFile, patchJson ?? "{\"ops\":[]}");
+                args += $" --ops \"{patchFile}\"";
             }
 
             var (code, output) = await RunWithOutputAsync(python, WrapScript(script, args), engine, log, ct);
@@ -459,8 +473,8 @@ public static class EngineRunner
                      ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
         var engine = ResolveEngineRoot()
                      ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
-        var script = Path.Combine(engine, "ssdt.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/ssdt.py", script);
+        var script = Path.Combine(engine, "tools", "ssdt.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/tools/ssdt.py", script);
 
         var resultFile = Path.Combine(Path.GetTempPath(), $"stay-ssdt-{Guid.NewGuid():N}.json");
         try
@@ -488,7 +502,7 @@ public static class EngineRunner
     // ── 进程执行 ────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 剥掉终端控制序列再推给界面。上游 OpCore 的 Utils.adjust_window_size() 会打印
+    /// 剥掉终端控制序列再推给界面。部分上游工具会打印
     /// "\033[8;30;100t" 设置终端大小；exe 的子进程没有真实终端，ESC 被吞后只剩
     /// "[8;30;100t" 漏到状态栏，看起来就像卡在这一行（别人机器上反馈过）。
     /// 这里在 C# 侧兜底再清一遍，Python 侧即使漏了也不会显示乱码。
@@ -500,6 +514,18 @@ public static class EngineRunner
     {
         if (string.IsNullOrWhiteSpace(line)) return "";
         return AnsiPattern.Replace(line, "").TrimEnd();
+    }
+
+    /// <summary>
+    /// 机器可读的结果 JSON（引擎写到 stdout 的那份）不显示到界面日志。
+    /// 真正的结果已从 --json 文件读回，stdout 这份只是冗余，贴出来又长又没用。
+    /// 仅判断"以 { 或 [ 开头且含引号"，不会误伤中文进度/提示文字。
+    /// </summary>
+    private static bool IsMachineJson(string s)
+    {
+        if (s.Length < 2) return false;
+        var c = s[0];
+        return (c == '{' || c == '[') && s.Contains('"');
     }
 
     // 两次输出之间允许的最长空档：分析/采集阶段 3 分钟。
@@ -571,6 +597,7 @@ public static class EngineRunner
             var s = CleanLog(line);
             if (s.Length == 0) return;
             Interlocked.Exchange(ref lastOutputTicks, DateTime.UtcNow.Ticks);
+            if (IsMachineJson(s)) return; // 结果 JSON 不贴到界面日志
             log?.Report(s);
         }
         process.OutputDataReceived += (_, e) => Note(e.Data);
@@ -626,8 +653,10 @@ public static class EngineRunner
         {
             var clean = CleanLog(line);
             if (clean.Length == 0) return;
+            // output 保留完整原文（含 JSON，失败时可解析真实错误）；界面日志过滤掉机器 JSON。
             lock (output) { output.AppendLine(clean); }
             Interlocked.Exchange(ref lastOutputTicks, DateTime.UtcNow.Ticks);
+            if (IsMachineJson(clean)) return;
             log?.Report(clean);
         }
 
@@ -760,7 +789,7 @@ public static class EngineRunner
         sb.AppendLine(LocalizationService.L("OpenCore EFI 生成记录"));
         sb.AppendLine("========================");
         sb.AppendLine($"时间            : {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-        sb.AppendLine(LocalizationService.L("生成引擎        : OpCore-Simplify（未经修改的上游代码）"));
+        sb.AppendLine(LocalizationService.L("生成引擎        : STAY 独立 EFI 引擎 2.0"));
         sb.AppendLine();
         sb.AppendLine(LocalizationService.Lf("目标 macOS      : {0}", plan.MacOsDisplay));
         sb.AppendLine($"SMBIOS          : {plan.Smbios}");
@@ -780,7 +809,7 @@ public static class EngineRunner
         sb.AppendLine(LocalizationService.L("ACPI 补丁："));
         foreach (var item in plan.AcpiPatches) sb.AppendLine("  - " + item);
         sb.AppendLine();
-        sb.AppendLine(LocalizationService.L("网卡驱动：由引擎按 OpCore 原生规则处理"));
+        sb.AppendLine(LocalizationService.L("网卡驱动：由独立引擎按硬件特征选择"));
         return sb.ToString();
     }
 }

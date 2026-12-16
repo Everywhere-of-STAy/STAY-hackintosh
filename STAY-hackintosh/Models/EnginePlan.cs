@@ -5,10 +5,9 @@ using StayHackintosh.Services;
 namespace StayHackintosh.Models;
 
 /// <summary>
-/// OpCore-Simplify 的判定结果，对应 <c>python engine/ocs.py analyze|build --json</c> 的输出。
+/// STAY 独立 EFI 引擎的判定结果，对应 <c>python engine/efi/cli.py analyze|build --json</c> 的输出。
 ///
-/// 这里**没有任何兼容性判断**：可选 macOS 版本、SMBIOS、kext、ACPI 补丁、被禁用的设备，
-/// 全部由 OpCore-Simplify 自己的 CompatibilityChecker / HardwareCustomizer / KextMaestro 给出。
+/// 所有兼容性、SMBIOS、kext、ACPI 补丁结论都由独立引擎给出；
 /// 本程序只负责把结论读出来展示，保证「界面看到的」与「实际生成的 EFI」是同一份结论。
 /// </summary>
 public sealed class EnginePlan
@@ -340,7 +339,7 @@ public sealed class AppliedToggle
 
 /// <summary>
 /// 界面 → 引擎的自定义选择。只写用户改过的项；没写的保持 OpCore 自己的判定。
-/// 字段名与 ocs.py 的 --options 一致。
+/// 字段名与 engine/efi/cli.py 的 --options 一致。
 /// </summary>
 public sealed class EngineOptions
 {

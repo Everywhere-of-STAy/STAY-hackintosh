@@ -10,7 +10,7 @@
 #
 #  为什么是单文件 + 内置 .NET：
 #      · 分发只有一个 exe，拷到任何 Windows 10 1809+ x64 机器都能双击运行
-#      · .NET 8 运行时、Windows App SDK 运行时、Python 3.11.9、整个 OpCore 引擎全部内嵌
+#      · .NET 8 运行时、Windows App SDK 运行时、Python 3.11.9、整个独立 EFI 引擎全部内嵌
 #      · 目标机器不需要预装任何东西，也不需要「首次运行.bat」
 #
 #  代价：
@@ -42,7 +42,7 @@ $exe    = Join-Path $dist 'STAY-hackintosh.exe'
 # 版本号与 csproj 保持一致，避免改了 csproj 却还在打旧名字的包。
 $projText = Get-Content $proj -Raw
 $versionMatch = [regex]::Match($projText, '<Version>([^<]+)</Version>')
-$version = if ($versionMatch.Success) { $versionMatch.Groups[1].Value } else { '1.0.0' }
+$version = if ($versionMatch.Success) { $versionMatch.Groups[1].Value } else { '1.0.1' }
 $zip = Join-Path $dist "STAY-hackintosh-$version.zip"
 
 if (-not (Test-Path $dotnet)) {

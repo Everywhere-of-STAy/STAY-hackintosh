@@ -47,7 +47,7 @@ public sealed class StickProbe
 }
 
 /// <summary>
-/// 调用 engine/stick.py 制作启动盘。镜像下载走引擎内置的 OpenCorePkg macrecovery 协议，
+/// 调用 engine/boot/stick.py 制作启动盘。镜像下载走引擎内置的 OpenCorePkg macrecovery 协议，
 /// EFI 直接取自本工具刚生成的结果；本类不含任何磁盘判断逻辑。
 /// </summary>
 public static class StickWriterService
@@ -64,8 +64,8 @@ public static class StickWriterService
                      ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
         var engine = EngineRunner.ResolveEngineRoot()
                      ?? throw new InvalidOperationException("内置引擎不可用。请重新下载本程序。");
-        var script = Path.Combine(engine, "stick.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/stick.py", script);
+        var script = Path.Combine(engine, "boot", "stick.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/boot/stick.py", script);
         return (python, engine);
     }
 
@@ -73,7 +73,7 @@ public static class StickWriterService
         string scriptArgs, IProgress<string>? log, CancellationToken ct)
     {
         var (python, engine) = await PrepareAsync(log, ct);
-        var args = EngineRunner.WrapScript(Path.Combine(engine, "stick.py"), scriptArgs);
+        var args = EngineRunner.WrapScript(Path.Combine(engine, "boot", "stick.py"), scriptArgs);
         var psi = NewPsi(python, args, engine);
         using var p = new Process { StartInfo = psi };
         p.Start();
@@ -101,7 +101,7 @@ public static class StickWriterService
         return JsonSerializer.Deserialize<List<StickDisk>>(json, Json) ?? new();
     }
 
-    /// <summary>与引擎 stayboot/apple.py 的 TARGETS 一致；引擎未就绪时也保证下拉框有版本可选。</summary>
+    /// <summary>与引擎 boot/stayboot/apple.py 的 TARGETS 一致；引擎未就绪时也保证下拉框有版本可选。</summary>
     private static readonly List<StickVersion> FallbackVersions = new()
     {
         new() { Major = 25, Name = "macOS 26 Tahoe",      Board = "Mac-CFF7D910A743CAAF", Marketing = "26" },
@@ -139,7 +139,7 @@ public static class StickWriterService
     public static async Task<StickProbe> ProbeAsync(int major, IProgress<string>? log, CancellationToken ct)
     {
         var (python, engine) = await PrepareAsync(log, ct);
-        var args = EngineRunner.WrapScript(Path.Combine(engine, "stick.py"), $"probe {major}");
+        var args = EngineRunner.WrapScript(Path.Combine(engine, "boot", "stick.py"), $"probe {major}");
         var (code, output) = await CaptureAsync(python, args, engine, ct);
         if (code != 0 || !output.Contains('{'))
             throw new InvalidOperationException(output.Split('\n').FirstOrDefault(l => l.StartsWith("STOP")) ?? "镜像探测失败");
@@ -172,7 +172,7 @@ public static class StickWriterService
         {
             await File.WriteAllTextAsync(diskFile, JsonSerializer.Serialize(disk, Json), ct);
             scriptArgs.Append(" --disk-file \"").Append(diskFile).Append('"');
-            var args = EngineRunner.WrapScript(Path.Combine(engine, "stick.py"), scriptArgs.ToString());
+            var args = EngineRunner.WrapScript(Path.Combine(engine, "boot", "stick.py"), scriptArgs.ToString());
             return await RunAsync(python, args, engine, log, ct);
         }
         finally

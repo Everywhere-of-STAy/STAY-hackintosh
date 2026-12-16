@@ -6,7 +6,7 @@
 
 # 临时 / 备份
 _engine_backup/
-tools/
+/tools/
 *.bak
 *.tmp
 

@@ -11,7 +11,7 @@ public sealed record HealthIssue(HealthSeverity Severity, string Title, string D
 /// <summary>
 /// 对已生成的 OpenCore config.plist 做只读健康自检。
 ///
-/// 检查项严格对齐 engine/ocs.py 的 eb_hardening_config()：只核对「卡 EB / EXITBS / 恢复镜像 root_hash」
+/// 检查项严格对齐 engine/efi/config.py 的 harden_config()：只核对「卡 EB / EXITBS / 恢复镜像 root_hash」
 /// 这几个反复出问题的关键点，不重复 OpCore 的全部兼容性判定，也不给「AMD 必须禁用 WhateverGreen」
 /// 这类已被证明错误的建议（NootRX 与 WEG 同时启用属于客观冲突，仍会提示）。
 ///

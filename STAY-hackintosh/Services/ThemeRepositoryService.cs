@@ -29,8 +29,8 @@ public static class ThemeRepositoryService
         {
             var engine = EngineRunner.ResolveEngineRoot();
             return engine == null
-                ? Path.Combine(AppContext.BaseDirectory, "engine", "theme_catalog.json")
-                : Path.Combine(engine, "theme_catalog.json");
+                ? Path.Combine(AppContext.BaseDirectory, "engine", "tools", "theme_catalog.json")
+                : Path.Combine(engine, "tools", "theme_catalog.json");
         }
     }
 

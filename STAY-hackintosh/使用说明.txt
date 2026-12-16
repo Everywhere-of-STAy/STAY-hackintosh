@@ -1,13 +1,13 @@
-STAY-hackintosh 1.0.0
+STAY-hackintosh 1.0.1
 =====================
 
-Windows 端的 OpenCore EFI 生成工具。EFI 的生成**完全由 OpCore-Simplify 完成**，
-本程序不含任何自己写的兼容性规则或 config.plist 拼装代码。
+Windows 端的 OpenCore EFI 生成工具。硬件采集、兼容性判定、config.plist 拼装与 EFI 生成
+全部由本项目自研引擎完成，不调用、不包装任何上游 EFI 工具。
 
 
 一、发布形态（单文件，内置 .NET）
 ------------
-STAY-hackintosh-1.0.0.zip（约 97 MB）里只有一个 STAY-hackintosh.exe：
+STAY-hackintosh-1.0.1.zip（约 97 MB）里只有一个 STAY-hackintosh.exe：
 解压后双击即可，不需要安装 .NET、不需要 Python、不需要「首次运行.bat」，
 也不需要把一堆 DLL 放在同一个文件夹。拷贝时只拷这一个 exe 就行。
 
@@ -15,7 +15,7 @@ STAY-hackintosh-1.0.0.zip（约 97 MB）里只有一个 STAY-hackintosh.exe：
       （跟随系统 / 浅色 / 深色 + 11 套强调色），只换明暗与强调色，不改控件模板
     · 体积：单个 exe 约 97.5 MB（低于 100 MB），内置全部运行依赖
     · 依赖：.NET 8 运行时 + Windows App SDK 运行时 + Python 3.11.9 +
-      整个 OpCore 引擎，全部内嵌在 exe 里，目标机器什么都不用装
+      整套自研引擎（efi/hw/boot/tools/net/assets），全部内嵌在 exe 里，目标机器什么都不用装
 
 首次启动说明（重要）：
     单文件 exe 第一次运行时，要把内置运行时解包到
@@ -34,7 +34,7 @@ STAY-hackintosh-1.0.0.zip（约 97 MB）里只有一个 STAY-hackintosh.exe：
 1. Windows 10 1809 及以上（x64）
 2. Python：完全不需要，系统装没装都无所谓
      · Python 3.11.9 解释器、wmi / pywin32 / certifi 依赖、
-       以及整个 OpCore-Simplify 引擎都内置在压缩包里
+       以及整套自研引擎都内置在压缩包里
      · 首次运行时自动释放到：
          %LOCALAPPDATA%\STAY-hackintosh\runtime
        之后直接复用；升级程序后会自动更新，全程不联网、不弹窗口、
@@ -51,9 +51,9 @@ STAY-hackintosh-1.0.0.zip（约 97 MB）里只有一个 STAY-hackintosh.exe：
 1. 双击 STAY-hackintosh.exe（建议右键「以管理员身份运行」）
 2. 第 1 步「硬件检测」→ 点「检测硬件并分析」
      · 先读本机 CPU / 主板 / 显卡 / 内存做概览
-     · 再由 Hardware-Sniffer 导出 Report.json 并 dump ACPI 表
-     · 最后交给 OpCore-Simplify 判定兼容性，自动跳到第 2 步
-3. 第 2 步「兼容性」→ 看 OpCore-Simplify 的判定结果
+     · 再由自研采集器采集硬件、导出 Report.json 并 dump ACPI 表
+     · 最后交给 STAY 独立 EFI 引擎判定兼容性，自动跳到第 2 步
+3. 第 2 步「兼容性」→ 看 STAY 独立 EFI 引擎的判定结果
      · 逐设备的兼容范围、被禁用的设备、需要的 kext、ACPI 补丁
      · 想换 macOS 版本就在下拉框里选，会重新跑一遍同一套判定
 4. 第 3 步「自定义选项」→ 顶部四个子页，按需切换：
@@ -61,12 +61,12 @@ STAY-hackintosh-1.0.0.zip（约 97 MB）里只有一个 STAY-hackintosh.exe：
        （AirportItlwm / itlwm / laobamac），AMD 显卡驱动（NootRX /
        WhateverGreen），Tahoe 音频方案（AppleALC+OCLP / +SimpleHDA），
        Codec Layout ID，UEFI / Legacy
-       —— 候选名称和兼容说明全部是 OpCore 原版打印的原文
-     · SMBIOS 机型：候选与兼容区间来自 OpCore 的 mac_devices
-     · Kext：按 OpCore 的 category 分组，必需项不可取消
-     · ACPI 补丁：OpCore 自己算出的补丁清单
+       —— 候选名称与兼容说明来自本项目自研的驱动/机型资料库
+     · SMBIOS 机型：按 CPU 代际、平台与 macOS 版本自动推荐
+     · Kext：按自研分类组织，必需项不可取消
+     · ACPI 补丁：按硬件规则自动启用，手工补丁只列为候选
      改完点「应用并重算」；不点也可以，生成 EFI 时会带上当前选择。
-     「恢复 OpCore 推荐」会清空所有自定义项。
+     「恢复推荐」会清空所有自定义项。
 5. 点底部「下一步」进入独立的「网卡驱动」页 → 选择要用哪种驱动类型
      （四个第三方无线网卡 / 隔空投送方案，见第七节），此页不在左侧侧边栏。
 6. 第 4 步「生成 EFI」→ 选输出目录，点「开始生成」
@@ -108,37 +108,30 @@ STAY-hackintosh-1.0.0.zip（约 97 MB）里只有一个 STAY-hackintosh.exe：
 
 四、EFI 是怎么生成的
 --------------------
-engine/ocs.py 是一个**不含 EFI 逻辑**的驱动脚本，它把 upstream/OpCore-Simplify
-（原封不动的上游代码）当作库导入，照它自己 main() 的调用顺序跑：
+引擎入口是 engine/efi/cli.py，提供 analyze / build / repair 三个命令，
+全程只读硬件报告与 OpenCore 官方 Sample.plist，不导入也不执行任何第三方 EFI 工具。
 
-    select_hardware_report
-      -> CompatibilityChecker.check_compatibility
-      -> select_macos_version
-      -> HardwareCustomizer.hardware_customization
-      -> SMBIOS.select_smbios_model
-      -> ACPIGuru.select_acpi_patches
-      -> KextMaestro.select_required_kexts
-      -> SMBIOS.smbios_specific_options
-      -> gatheringFiles.gather_bootloader_kexts
-      -> build_opencore_efi            <-- EFI 由 OpCore-Simplify 自己生成
+    hw/scanner.py + collect.ps1   采集 CPU / 主板 / GPU / 网卡 / ACPI（纯系统 CIM/WMI）
+      -> efi/planner.py           判定代际、原生/OCLP 区间、GPU 架构、设备兼容
+      -> efi/data.py              按硬件选择 kext、ACPI 补丁、SMBIOS、系统内驱动
+      -> efi/config.py            写入加固后的 boot-args、SIP、Quirks 与驱动参数
+      -> efi/downloader.py        国内镜像并发下载 kext（无需梯子）
+      -> efi/builder.py           组装 EFI/OC + config.plist
 
-驱动脚本只做两件事：把 OpCore-Simplify 本来要问用户的 input() 自动回答掉
-（运行时替换 utils.Utils.request_input，不改它任何一行源码），以及把结论导出成 JSON。
+界面与引擎只通过 --json 结果文件通信；C# 侧 Models/EnginePlan.cs 与 Python 输出
+有明确的字段契约。分析页看到的结果与生成 EFI 用的是同一份 plan，不存在两套规则。
 
-所以界面上看到的兼容性结论，与实际生成的 EFI 是同一套判定，不存在两套规则。
-
-自定义选项同样不改上游：界面只把用户真正改过的项写进 --options JSON，驱动脚本在
-OpCore 完成它自己的全部判定之后，调用 OpCore 的 check_kext / uncheck_kext 应用选择。
-所以依赖补全、互斥组禁用、必需项不可取消这些规则全是它自己的；没改的项保持推荐值。
+自定义选项写成临时 JSON 传给 --options，引擎在完成判定后应用：依赖补全、
+互斥组禁用、必需项不可取消等规则都在自研引擎中；没改的项保持推荐值。
 点「应用并重算」后，第 2 步的兼容性结论与所有清单会同步刷新为该选择下的结果。
 
 
 五、英伟达显卡（NullMoth 驱动支持）
 --------------------------------------------
-OpCore-Simplify 把 Turing 及更新的 NVIDIA 卡一律判为「不支持」，显卡没有驱动时
-整台机器会被它直接拒绝（"You cannot install macOS without a supported GPU"）。
+Turing 及更新的 NVIDIA 卡没有 Apple 原生驱动，必须依赖 NullMoth 等社区驱动；
+没有驱动时 macOS 会拒绝启动（"You cannot install macOS without a supported GPU"）。
 
-本工具已把这部分能力整合进引擎（Scripts/extra_drivers/nvidia.py）：
+自研引擎已把这部分能力内置（efi/planner.py 的 GPU 架构判定 + config.py 的启动参数）：
 
 1. 判定：显卡型号在 NVIDIA 官方支持列表里（nvidia_gsp_ids.json，取自
    open-gpu-kernel-modules 620.70.06，251 个型号）的独立显卡，标为
@@ -154,7 +147,7 @@ OpCore-Simplify 把 Turing 及更新的 NVIDIA 卡一律判为「不支持」，
      · Resizable BAR 的卡：ResizeAppleGpuBars=0、ResizeGpuBars=-1
        （否则安装器在 "PCI configuration end" 之后黑屏）
      · 强制选入 AMFIPass.kext（WindowServer 加载驱动的必要条件）
-4. 同时关掉上游那条「屏蔽 IONDRVSupport」的规则：屏蔽后、驱动装上之前，
+4. 引擎不会屏蔽 IONDRVSupport：屏蔽后、驱动装上之前，
    Mac 会完全没有显示驱动，连安装器都进不去。
 
 注意：
@@ -170,12 +163,12 @@ OpCore-Simplify 把 Turing 及更新的 NVIDIA 卡一律判为「不支持」，
 六、其他显卡（三个上游项目的实验性驱动）
 ------------------------------------------
 第 2 步「兼容性」除了英伟达区块，还会按你的显卡显示下面三个项目之一。
-它们与 NullMoth 一样都是**系统层驱动**：本工具只负责让 OpCore 不再拒绝这台机器，
+它们与 NullMoth 一样都是**系统层驱动**：引擎按实测区间给出可用系统版本，
 并把 EFI 层该写的配置写好；真正的驱动要在装完 macOS 之后进系统安装。
 
 1. AMD Radeon 780M / 760M / 740M（Phoenix / Hawk Point, RDNA 3）
    项目：github.com/luuumi-dev/nullarc
-   · OpCore 原本把这类 APU 判为「不支持的 GPU」，工具按该驱动实测的
+   · 这类 APU 过去常被判为「不支持的 GPU」，引擎按该驱动实测的
      macOS 26 Tahoe 区间放行，并把默认系统设为 Tahoe。
    · 生成 EFI 时自动写入：boot-args（amfi=0x80 amfi_get_out_of_my_way=0x1
      -amfipassbeta phxdebug=1）、SIP = 7F080000、SecureBootModel = Disabled，
@@ -186,7 +179,7 @@ OpCore-Simplify 把 Turing 及更新的 NVIDIA 卡一律判为「不支持」，
 
 2. Intel Core Ultra / Arc（Meteor Lake / Arrow Lake / Alchemist）
    项目：github.com/watchthelight-labs/WTLIntelGfx（驱动叫 XeGfx）
-   · 覆盖 PCI ID 7D67 / 7D51 / 7D55 等，OpCore 不认这些卡，工具按驱动
+   · 覆盖 PCI ID 7D67 / 7D51 / 7D55 等，基础驱动不认这些卡，引擎按驱动
      实测的 Tahoe / Sequoia 区间放行。
    · 生成 EFI 时只加 boot-arg xegfx.nvram_trace=0（上游实测能显著减少长时间运行
      的内核崩溃）。kext 不进 EFI/OC/Kexts——它在 macOS 里由 release 的
@@ -195,26 +188,26 @@ OpCore-Simplify 把 Turing 及更新的 NVIDIA 卡一律判为「不支持」，
 
 3. Intel Iris Xe（Tiger Lake / Alder Lake / Raptor Lake）
    项目：github.com/b00t0x/WhateverXe
-   · 这一类 OpCore-Simplify **原生已支持**， WhateverXe.kext 和
-     -allow3d -disablegfxfirmware -igfxdvmt 都由上游自己写好，EFI 无需改动。
+   · 这一类已有成熟社区方案，WhateverXe.kext 和
+     -allow3d -disablegfxfirmware -igfxdvmt 都有实测配置，EFI 无需额外改动。
    · 界面显示它是为了告诉你进系统后还要装 WhateverXe Graphics 图形包与
      AMFIAnchor；WhateverGreen 与 WhateverXe 不能同时启用。
    · Meteor Lake（Xe-LPG）不在 WhateverXe 支持范围，要走上面的 XeGfx。
 
 兼容性页每个驱动区块都有「下载（加速）」按钮，用与镜像相同的 gitwarp 加速下载器
 把官方 release 包保存到 下载\HackintoshGPU 目录（WhateverXe 包带上游 SHA-256）。
-上游源码同样一行未改：放行只包装 CompatibilityChecker 的 GPU 检查，
-config.plist 的改动在 OpCore 生成 EFI 完成之后才叠加。
+驱动包只从官方 release 下载，不修改任何第三方源码；
+config.plist 的改动由自研引擎在拼装 EFI 时一并写入。
 
 
 七、第三方网卡 / 隔空投送驱动（四个可选方案）
 ----------------------------------------------
-底部「下一步」进入独立的「网卡驱动」页，列出四个 OpCore 之外的方案，可单选一个，
-也可一个都不选（保持 OpCore 原生 Wi-Fi 驱动）。每个方案列出真实网卡名、支持系统、
+底部「下一步」进入独立的「网卡驱动」页，列出四个内置驱动之外的方案，可单选一个，
+也可一个都不选（保持内置 Wi-Fi 驱动）。每个方案列出真实网卡名、支持系统、
 项目地址，并按当前目标 macOS 高亮推荐下载哪个包。
 页顶部的「选择要用的网卡驱动类型」下拉框与卡片单选同步，也可一个都不选
-（保持 OpCore 原生 Wi-Fi 驱动）。默认勾选「把选中的网卡驱动自动写入 EFI」：
-生成 EFI 时会自动下载所选方案按系统版本匹配的 kext、移除 OpCore 原来的
+（保持内置 Wi-Fi 驱动）。默认勾选「把选中的网卡驱动自动写入 EFI」：
+生成 EFI 时会自动下载所选方案按系统版本匹配的 kext、移除引擎原来选的
 Wi-Fi kext、加好 boot-args 和 Kernel Block，并把原 config.plist 备份成
 config.plist.pre-wifi；取消勾选则只下载驱动包、不改 EFI。
 选中后即写入选项，生成 EFI 时选择会带进生成说明.txt；下载按钮把官方 release 包
@@ -241,7 +234,7 @@ config.plist.pre-wifi；取消勾选则只下载驱动包、不改 EFI。
      推荐用包内 Kext Installer，它会自动备份 config.plist 为 .pre-airport-rtw89。
      Realtek 有线网卡（RTL8111/8168/8125）同为 10EC，工具只按 PCI ID 白名单识别无线卡。
 
-重要：这四个方案都要**替换** OpCore 自己选好的 Wi-Fi kext，且部分按 macOS build 区分，
+重要：这四个方案都要**替换**引擎自己选好的 Wi-Fi kext，且部分按 macOS build 区分，
 装错就可能开不了机。默认由工具自动完成替换（可通过上面的复选框关闭）；
 无论自动还是手动，都请先备份 EFI、用 U 盘测试。这些驱动多为 AI 辅助编写的
 实验性内核驱动，风险自负。自动写入的记录与风险提示在输出目录的「网卡驱动已应用.txt」。
