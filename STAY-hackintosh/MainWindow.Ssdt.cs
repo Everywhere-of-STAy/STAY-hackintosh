@@ -13,7 +13,7 @@ namespace StayHackintosh;
 public sealed partial class MainWindow
 {
     private void SsdtLog(string message) =>
-        SsdtLogText.Text = (SsdtLogText.Text == "等待操作…" ? "" : SsdtLogText.Text + "\n") + message;
+        AppendProgress(SsdtProgressBar, SsdtProgressText, SsdtLogText, message);
 
     private async void BtnSsdtLoadList_Click(object sender, RoutedEventArgs e)
     {

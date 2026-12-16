@@ -18,7 +18,7 @@ public sealed class EngineSession
 /// 调用 STAY 独立 EFI 引擎生成 EFI。
 ///
 /// 引擎目录按职责分类：
-///   - efi/      独立 EFI 生成引擎（不调用 OpCore-Simplify）
+///   - efi/      独立 EFI 生成引擎（不调用 STAY EFI 引擎）
 ///   - boot/     启动盘制作
 ///   - tools/    EFI 编辑、SSDT、USBMap、主题
 ///   - net/      国内下载加速
@@ -61,9 +61,9 @@ public static class EngineRunner
             foreach (var candidate in candidates)
             {
                 var full = Path.GetFullPath(candidate);
-                if (File.Exists(Path.Combine(full, "efi", "cli.py")) &&
-                    File.Exists(Path.Combine(full, "hw", "scanner.py")) &&
-                    File.Exists(Path.Combine(full, "hw", "collect.ps1")))
+                if (File.Exists(Path.Combine(full, "STAY_efi", "cli.py")) &&
+                    File.Exists(Path.Combine(full, "STAY_collect", "scanner.py")) &&
+                    File.Exists(Path.Combine(full, "STAY_collect", "collect.ps1")))
                 {
                     _engineRootCache = full;
                     return full;
@@ -159,9 +159,9 @@ public static class EngineRunner
         if (python == null) return "内置运行时释放失败 —— 请检查磁盘空间后重试。";
 
         var engine = ResolveEngineRoot();
-        if (engine == null) return "内置引擎不可用（缺少 efi/cli.py）。请重新下载本程序。";
+        if (engine == null) return "内置引擎不可用（缺少 STAY_efi/cli.py）。请重新下载本程序。";
 
-        var script = Path.Combine(engine, "efi", "cli.py");
+        var script = Path.Combine(engine, "STAY_efi", "cli.py");
         var (code, output) = await CaptureAsync(python, WrapScript(script, "--help"), engine, CancellationToken.None);
         if (code != 0) return $"引擎无法运行：{FirstLine(output)}";
 
@@ -179,9 +179,9 @@ public static class EngineRunner
         var engine = ResolveEngineRoot()
                      ?? throw new InvalidOperationException("内置引擎不可用。请重新下载本程序。");
 
-        var scanner = Path.Combine(engine, "hw", "scanner.py");
+        var scanner = Path.Combine(engine, "STAY_collect", "scanner.py");
         if (!File.Exists(scanner))
-            throw new FileNotFoundException("缺少 hw/scanner.py", scanner);
+            throw new FileNotFoundException("缺少 STAY_collect/scanner.py", scanner);
 
         var work = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -254,6 +254,11 @@ public static class EngineRunner
         var target = Path.Combine(outputRoot, "EFI");
         try
         {
+            // 重复生成到同一目录时，先清空旧的 EFI 产物：否则上次下载的 kext / UEFI 驱动
+            // 会残留在 Kexts / Drivers 目录里（CopyDirectory 只覆盖、不删除），
+            // 造成「台式机却躺着一堆笔记本专用 kext」的四不像。
+            if (Directory.Exists(target))
+                Directory.Delete(target, recursive: true);
             CopyDirectory(produced, target);
 
             var configPath = Path.Combine(target, "OC", "config.plist");
@@ -288,7 +293,7 @@ public static class EngineRunner
         var engine = ResolveEngineRoot()
                      ?? throw new InvalidOperationException("内置引擎不可用。请重新下载本程序。");
 
-        var jsonOut = Path.Combine(Path.GetTempPath(), "STAY-hackintosh", $"ocs-{Guid.NewGuid():N}.json");
+        var jsonOut = Path.Combine(Path.GetTempPath(), "STAY-hackintosh", $"stay_engine-{Guid.NewGuid():N}.json");
         Directory.CreateDirectory(Path.GetDirectoryName(jsonOut)!);
 
         var scriptArgs = new StringBuilder();
@@ -305,12 +310,12 @@ public static class EngineRunner
         var optionsFile = "";
         if (options != null && options.HasAny)
         {
-            optionsFile = Path.Combine(Path.GetTempPath(), "STAY-hackintosh", $"ocs-options-{Guid.NewGuid():N}.json");
+            optionsFile = Path.Combine(Path.GetTempPath(), "STAY-hackintosh", $"stay_engine-options-{Guid.NewGuid():N}.json");
             Directory.CreateDirectory(Path.GetDirectoryName(optionsFile)!);
             await File.WriteAllTextAsync(optionsFile, JsonSerializer.Serialize(options, JsonOptions), ct);
             scriptArgs.Append(" --options \"").Append(optionsFile).Append('"');
         }
-        var args = WrapScript(Path.Combine(engine, "efi", "cli.py"), scriptArgs.ToString());
+        var args = WrapScript(Path.Combine(engine, "STAY_efi", "cli.py"), scriptArgs.ToString());
 
         log?.Report(command == "build"
             ? "[3/3] 调用 STAY EFI 引擎生成 EFI（OpenCore 已内置，仅下载 kext）…"
@@ -359,8 +364,8 @@ public static class EngineRunner
         var python = await PythonInstaller.EnsureAsync(log, ct)
                      ?? throw new InvalidOperationException("未找到 Python 3，且自动安装失败。");
         var engine = ResolveEngineRoot() ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
-        var script = Path.Combine(engine, "tools", "theme_studio.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/tools/theme_studio.py", script);
+        var script = Path.Combine(engine, "STAY_tools", "theme_studio.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/STAY_tools/theme_studio.py", script);
         return await RunAsync(python, WrapScript(script, args), engine, log, ct);
     }
 
@@ -383,8 +388,8 @@ public static class EngineRunner
                      ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
         var engine = ResolveEngineRoot()
                      ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
-        var script = Path.Combine(engine, "tools", "usbmap.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/tools/usbmap.py", script);
+        var script = Path.Combine(engine, "STAY_tools", "usbmap.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/STAY_tools/usbmap.py", script);
         return await RunAsync(python, WrapScript(script, args), engine, log, ct);
     }
 
@@ -399,8 +404,8 @@ public static class EngineRunner
                      ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
         var engine = ResolveEngineRoot()
                      ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
-        var script = Path.Combine(engine, "efi", "cli.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/efi/cli.py", script);
+        var script = Path.Combine(engine, "STAY_efi", "cli.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/STAY_efi/cli.py", script);
         return await RunAsync(python, WrapScript(script, args), engine, log, ct);
     }
 
@@ -415,8 +420,8 @@ public static class EngineRunner
                      ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
         var engine = ResolveEngineRoot()
                      ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
-        var script = Path.Combine(engine, "tools", "efi_editor.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/tools/efi_editor.py", script);
+        var script = Path.Combine(engine, "STAY_tools", "efi_editor.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/STAY_tools/efi_editor.py", script);
 
         var resultFile = Path.Combine(Path.GetTempPath(),
             $"stay-efi-{command}-{Guid.NewGuid():N}.json");
@@ -473,8 +478,8 @@ public static class EngineRunner
                      ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
         var engine = ResolveEngineRoot()
                      ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
-        var script = Path.Combine(engine, "tools", "ssdt.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/tools/ssdt.py", script);
+        var script = Path.Combine(engine, "STAY_tools", "ssdt.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/STAY_tools/ssdt.py", script);
 
         var resultFile = Path.Combine(Path.GetTempPath(), $"stay-ssdt-{Guid.NewGuid():N}.json");
         try
@@ -510,10 +515,48 @@ public static class EngineRunner
     private static readonly Regex AnsiPattern =
         new(@"\x1B\[[0-9;?]*[ -/]*[@-~]", RegexOptions.Compiled);
 
+    // 引擎会在缓存里的旧脚本与新版脚本之间切换；界面统一把残留的英文提示
+    // 翻成中文，并隐藏纯 URL 噪声，操作日志不再混着上一代工具的口吻。
+    private static readonly (Regex Pattern, string Replacement)[] LogRewriteRules =
+    {
+        (new(@"^Building OpenCore EFI$", RegexOptions.Compiled), "[生成] 正在创建 EFI…"),
+        (new(@"^(\s*\[✓\]\s+)Copying EFI base to results folder$", RegexOptions.Compiled), "$1正在复制 EFI 基础文件"),
+        (new(@"^(\s*\[✓\]\s+)Applying ACPI patches$", RegexOptions.Compiled), "$1正在应用 ACPI 补丁"),
+        (new(@"^(\s*\[✓\]\s+)Copying kexts and snapshotting to config\.plist$", RegexOptions.Compiled), "$1正在复制驱动并写入配置"),
+        (new(@"^(\s*\[✓\]\s+)Generating config\.plist$", RegexOptions.Compiled), "$1正在生成 config.plist"),
+        (new(@"^(\s*\[✓\]\s+)Cleaning up unused drivers, resources, and tools$", RegexOptions.Compiled), "$1正在清理未使用的文件"),
+        (new(@"^(\s*)\[STAY 增强\]", RegexOptions.Compiled), "$1[增强]"),
+        (new(@"^Gathering Files$", RegexOptions.Compiled), "[准备] 正在整理引导程序与驱动…"),
+        (new(@"^Please wait for download OpenCorePkg, kexts and macserial \(parallel\)\.\.\.$", RegexOptions.Compiled), "[准备] 正在并行获取引导程序与驱动…"),
+        (new(@"^Latest version of (.+?) already downloaded\.$", RegexOptions.Compiled), "[缓存] $1 已是最新版本。"),
+        (new(@"^Using bundled official package for (.+?) \(no download\)\.$", RegexOptions.Compiled), "[内置] $1 使用随程序附带的官方包。"),
+        (new(@"^Using bundled OcBinaryData \(no download\)\.$", RegexOptions.Compiled), "[内置] 图形资源包已在本地。"),
+        (new(@"^Please wait for download OcBinaryData\.\.\.$", RegexOptions.Compiled), "[下载] 正在获取图形资源包…"),
+        (new(@"^Please wait for download (.+?)\.\.\.$", RegexOptions.Compiled), "[下载] 正在获取 $1 …"),
+        (new(@"^Updating (.+?)\.\.\.$", RegexOptions.Compiled), "[更新] 正在获取 $1 …"),
+        (new(@"^from https?://\S+$", RegexOptions.Compiled), ""),
+        (new(@"^Verifying SHA256 checksum\.\.\.$", RegexOptions.Compiled), "[校验] 正在核对文件完整性…"),
+        (new(@"^Checksum verified successfully\.$", RegexOptions.Compiled), "[校验] 文件完整。"),
+        (new(@"^Checksum mismatch! Removing file and retrying download\.\.\.$", RegexOptions.Compiled), "[校验] 文件校验不一致，正在重新下载…"),
+        (new(@"^No SHA256 hash provided\. Downloading file without verification\.$", RegexOptions.Compiled), "[校验] 官方未提供校验值，跳过校验。"),
+        (new(@"^Failed to decompress .*", RegexOptions.Compiled), "[校验] 解压缩失败，正在重试…"),
+        (new(@"^(Timeout error|SSL error|Connection error|Request failed):.*$", RegexOptions.Compiled), "[网络] 连接异常，正在切换节点…"),
+        (new(@"^Failed to fetch content from .*", RegexOptions.Compiled), "[网络] 获取失败，正在重试…"),
+        (new(@"^Failed to download .*", RegexOptions.Compiled), "[下载] 文件获取失败，正在重试…"),
+        (new(@"^Error parsing content as .*", RegexOptions.Compiled), "[解析] 数据格式异常，正在重试…"),
+    };
+
     private static string CleanLog(string? line)
     {
         if (string.IsNullOrWhiteSpace(line)) return "";
-        return AnsiPattern.Replace(line, "").TrimEnd();
+        var text = AnsiPattern.Replace(line, "").TrimEnd();
+        foreach (var (pattern, replacement) in LogRewriteRules)
+        {
+            if (!pattern.IsMatch(text)) continue;
+            text = pattern.Replace(text, replacement).TrimEnd();
+            if (text.Length == 0) return "";
+        }
+        return text;
     }
 
     /// <summary>
@@ -569,6 +612,22 @@ public static class EngineRunner
         }
     }
 
+    /// <summary>
+    /// 杀掉整棵进程树并等待真正退出。Kill 是异步的，不等待的话 Python 子进程可能仍在
+    /// 写文件/占用端口，紧接着启动新一轮任务会撞上残留进程。等待本身要设上限，
+    /// 避免极端情况下反向把界面卡死。
+    /// </summary>
+    private static void KillTreeAndWait(Process process)
+    {
+        try
+        {
+            if (process.HasExited) return;
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(milliseconds: 5000);
+        }
+        catch { /* 进程已退出或无权限：都不影响调用方继续 */ }
+    }
+
     private static async Task<int> RunAsync(
         string exe, string args, string? workDir,
         IProgress<string>? log, CancellationToken ct)
@@ -612,12 +671,12 @@ public static class EngineRunner
         if (outcome == WaitOutcome.Canceled)
         {
             // 与旧版行为一致：用户取消时杀掉整棵进程树，否则 Python 会继续下载/写文件。
-            try { process.Kill(entireProcessTree: true); } catch { }
+            KillTreeAndWait(process);
             throw new OperationCanceledException(ct);
         }
         if (outcome == WaitOutcome.Idle)
         {
-            try { process.Kill(entireProcessTree: true); } catch { }
+            KillTreeAndWait(process);
             log?.Report($"进程连续 {IdleTimeout.TotalMinutes:0} 分钟没有输出，已停止（可能是网络节点卡住）。请重试或换网络。");
             return -1;
         }
@@ -671,12 +730,12 @@ public static class EngineRunner
         var outcome = await WaitForExitAsync(process, () => Interlocked.Read(ref lastOutputTicks), IdleTimeout, ct);
         if (outcome == WaitOutcome.Canceled)
         {
-            try { process.Kill(entireProcessTree: true); } catch { }
+            KillTreeAndWait(process);
             throw new OperationCanceledException(ct);
         }
         if (outcome == WaitOutcome.Idle)
         {
-            try { process.Kill(entireProcessTree: true); } catch { }
+            KillTreeAndWait(process);
             log?.Report($"进程连续 {IdleTimeout.TotalMinutes:0} 分钟没有输出，已停止（可能是网络节点卡住）。请重试或换网络。");
             return (-1, output.ToString());
         }
@@ -716,7 +775,7 @@ public static class EngineRunner
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            try { p.Kill(entireProcessTree: true); } catch { }
+            KillTreeAndWait(p);
             return (-1, "探测超时（15 秒无响应）");
         }
     }
@@ -789,7 +848,7 @@ public static class EngineRunner
         sb.AppendLine(LocalizationService.L("OpenCore EFI 生成记录"));
         sb.AppendLine("========================");
         sb.AppendLine($"时间            : {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-        sb.AppendLine(LocalizationService.L("生成引擎        : STAY 独立 EFI 引擎 2.0"));
+        sb.AppendLine(LocalizationService.L("生成引擎       : STAY 独立 EFI 引擎2.0"));
         sb.AppendLine();
         sb.AppendLine(LocalizationService.Lf("目标 macOS      : {0}", plan.MacOsDisplay));
         sb.AppendLine($"SMBIOS          : {plan.Smbios}");

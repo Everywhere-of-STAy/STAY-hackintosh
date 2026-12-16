@@ -101,8 +101,8 @@ public sealed partial class MainWindow
             var text = string.Join("\n", lines);
             if (code != 0)
             {
-                ThemeLogText.Text = text;
-                ThemeStatusText.Text = LocalizationService.L("读取失败，详情见日志。");
+                AppendProgress(ThemeProgressBar, ThemeProgressText, ThemeLogText, text);
+                ThemeStatusText.Text = LocalizationService.L("读取失败。");
                 return;
             }
             try
@@ -126,9 +126,9 @@ public sealed partial class MainWindow
                 if (root.TryGetProperty("picker", out var picker) && picker.ValueKind == JsonValueKind.Object)
                     foreach (var p in picker.EnumerateObject())
                         sb.AppendLine($"{p.Name,-10}：{p.Value.GetString()}");
-                ThemeLogText.Text = sb.ToString();
+                AppendProgress(ThemeProgressBar, ThemeProgressText, ThemeLogText, sb.ToString());
             }
-            catch { ThemeLogText.Text = text; }
+            catch { AppendProgress(ThemeProgressBar, ThemeProgressText, ThemeLogText, text); }
             ThemeStatusText.Text = LocalizationService.L("已读取主题包内容。");
         }
         catch (Exception ex) { ThemeStatusText.Text = LocalizationService.L("失败：") + ex.Message; }
@@ -147,10 +147,7 @@ public sealed partial class MainWindow
     private async Task ApplyThemePackageAsync(string package, string efi)
     {
         var log = new Progress<string>(s =>
-        {
-            ThemeStatusText.Text = s;
-            ThemeLogText.Text += s + Environment.NewLine;
-        });
+            AppendProgress(ThemeProgressBar, ThemeProgressText, ThemeLogText, s));
         try
         {
             await EngineRunner.ApplyThemeAsync(package, efi, log);
@@ -304,10 +301,7 @@ public sealed partial class MainWindow
         var efi = ResolveThemeEfi();
         if (efi == null) { status.Text = "请先在第 4 步生成 EFI，或选择 EFI 目录。"; return; }
         var log = new Progress<string>(s =>
-        {
-            status.Text = s;
-            ThemeLogText.Text += s + Environment.NewLine;
-        });
+            AppendProgress(ThemeProgressBar, ThemeProgressText, ThemeLogText, s));
         try
         {
             await EngineRunner.ApplyThemeAsync(theme.Dir, efi, log);
@@ -617,10 +611,7 @@ public sealed partial class MainWindow
             }
             var zip = await EnsureRepoPackageAsync();
             var log = new Progress<string>(s =>
-            {
-                RepoStatusText.Text = s;
-                ThemeLogText.Text += s + Environment.NewLine;
-            });
+                AppendProgress(ThemeProgressBar, ThemeProgressText, ThemeLogText, s));
             await EngineRunner.ApplyThemeAsync(zip, efi, log);
             RepoStatusText.Text = LocalizationService.L("主题已应用到 EFI（原 Resources 与 config.plist 已备份）。");
         }

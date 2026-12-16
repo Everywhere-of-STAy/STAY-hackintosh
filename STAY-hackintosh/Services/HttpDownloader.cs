@@ -27,7 +27,8 @@ public sealed class HttpDownloader : IDisposable
 {
     // 兼容既有调用：实际顺序见 DownloadAccelerator.Mirrors。
     public static readonly string[] DefaultMirrors = DownloadAccelerator.Mirrors;
-    public static string[] MirrorOverride { get; set; } = DownloadAccelerator.Mirrors;
+    // null = 按 URL 形态自动选节点；只有显式指定时才覆盖。
+    public static string[]? MirrorOverride { get; set; }
 
     private readonly HttpClient _http;
 

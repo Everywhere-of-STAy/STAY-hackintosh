@@ -236,6 +236,14 @@ public sealed partial class MainWindow
                 });
                 line.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "  —  ", Foreground = brush });
                 line.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = device.Text });
+                if (!string.IsNullOrEmpty(device.SupportBadge))
+                {
+                    line.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
+                    {
+                        Text = "  [" + device.SupportBadge + "]",
+                        Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.SteelBlue)
+                    });
+                }
                 line.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
                 {
                     Text = "  [" + device.StatusText + "]",

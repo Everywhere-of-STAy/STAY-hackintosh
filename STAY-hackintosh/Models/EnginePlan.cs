@@ -5,7 +5,7 @@ using StayHackintosh.Services;
 namespace StayHackintosh.Models;
 
 /// <summary>
-/// STAY 独立 EFI 引擎的判定结果，对应 <c>python engine/efi/cli.py analyze|build --json</c> 的输出。
+/// STAY 独立 EFI 引擎的判定结果，对应 <c>python engine/STAY_efi/cli.py analyze|build --json</c> 的输出。
 ///
 /// 所有兼容性、SMBIOS、kext、ACPI 补丁结论都由独立引擎给出；
 /// 本程序只负责把结论读出来展示，保证「界面看到的」与「实际生成的 EFI」是同一份结论。
@@ -44,7 +44,7 @@ public sealed class EnginePlan
     [JsonPropertyName("suggested_version")]
     public string SuggestedVersion { get; set; } = "";
 
-    /// <summary>OpCore-Simplify 菜单里可选的版本清单（含是否需要 OCLP）。</summary>
+    /// <summary>STAY EFI 引擎菜单里可选的版本清单（含是否需要 OCLP）。</summary>
     [JsonPropertyName("versions")]
     public List<MacOsOption> Versions { get; set; } = new();
 
@@ -54,7 +54,7 @@ public sealed class EnginePlan
     [JsonPropertyName("needs_oclp")]
     public bool NeedsOclp { get; set; }
 
-    /// <summary>被 OpCore 关掉的设备（例如与所选 GPU 冲突的核显）。</summary>
+    /// <summary>被 STAY 引擎关掉的设备（例如与所选 GPU 冲突的核显）。</summary>
     [JsonPropertyName("disabled_devices")]
     public List<string> DisabledDevices { get; set; } = new();
 
@@ -70,7 +70,7 @@ public sealed class EnginePlan
     [JsonPropertyName("report")]
     public string Report { get; set; } = "";
 
-    /// <summary>必须进入 macOS 安装的驱动下载清单，来自引擎 Scripts/extra_drivers/gpu.py。</summary>
+    /// <summary>必须进入 macOS 安装的驱动下载清单，来自引擎Scripts/extra_drivers/gpu.py。</summary>
     [JsonPropertyName("system_drivers")]
     public List<SystemDriverInfo> SystemDrivers { get; set; } = new();
 
@@ -83,8 +83,8 @@ public sealed class EnginePlan
     [JsonPropertyName("efi_dir")]
     public string EfiDir { get; set; } = "";
 
-    // ── OpCore 主菜单的自定义选项 ──────────────────────────────────────────
-    // 清单里的 checked/status 全部来自 OpCore，本程序不自己判断该选什么。
+    // ── STAY 引擎主菜单的自定义选项 ──────────────────────────────────────────
+    // 清单里的 checked/status 全部来自 STAY 引擎，本程序不自己判断该选什么。
 
     [JsonPropertyName("kext_options")]
     public List<KextOption> KextOptions { get; set; } = new();
@@ -104,11 +104,11 @@ public sealed class EnginePlan
     [JsonPropertyName("device_choices")]
     public Dictionary<string, string> DeviceChoices { get; set; } = new();
 
-    /// <summary>OpCore 主动问过的问题和当前回答，用于让界面复现它弹出的设备组合选择。</summary>
+    /// <summary>STAY 引擎主动问过的问题和当前回答，用于让界面复现它弹出的设备组合选择。</summary>
     [JsonPropertyName("answers")]
     public List<PromptAnswer> Answers { get; set; } = new();
 
-    /// <summary>OpCore 自己打印出来的选择项（设备组合、网卡/显卡驱动、音频方案等）。</summary>
+    /// <summary>STAY 引擎自己打印出来的选择项（设备组合、网卡/显卡驱动、音频方案等）。</summary>
     [JsonPropertyName("choice_options")]
     public List<ChoiceOptionGroup> ChoiceOptions { get; set; } = new();
 
@@ -125,7 +125,7 @@ public sealed class EnginePlan
     [JsonIgnore]
     public string NativeRangeText => NativeRange.Count >= 2
         ? $"{NameOf(NativeRange[0])} ~ {NameOf(NativeRange[1])}"
-        : "由 OpCore-Simplify 判定";
+        : "由 STAY EFI 引擎判定";
 
     [JsonIgnore]
     public string OclpRangeText => OclpRange.Count >= 2
@@ -204,7 +204,7 @@ public sealed class SystemDriverInfo
     public string MatchText => Matched ? LocalizationService.L("当前硬件命中") : LocalizationService.L("通用下载");
 }
 
-/// <summary>单个设备的兼容性结论，来自 OpCore-Simplify 写进硬件报告的 Compatibility 字段。</summary>
+/// <summary>单个设备的兼容性结论，来自 STAY EFI 引擎写进硬件报告的 Compatibility 字段。</summary>
 public sealed class DeviceVerdict
 {
     [JsonPropertyName("group")]
@@ -226,7 +226,7 @@ public sealed class DeviceVerdict
     [JsonPropertyName("oclp")]
     public List<string> Oclp { get; set; } = new();
 
-    /// <summary>OpCore-Simplify 自己打印的措辞，例如 "Up to macOS Tahoe 26"。</summary>
+    /// <summary>STAY EFI 引擎自己打印的措辞，例如 "Up to macOS Tahoe 26"。</summary>
     [JsonPropertyName("text")]
     public string Text { get; set; } = "";
 
@@ -234,16 +234,53 @@ public sealed class DeviceVerdict
     [JsonPropertyName("status")]
     public string Status { get; set; } = "";
 
+    /// <summary>引擎判定是否存在可用路径（原生/第三方驱动/OCLP/仿冒）。旧版 JSON 缺省视为 true。</summary>
+    [JsonPropertyName("supported")]
+    public bool Supported { get; set; } = true;
+
+    /// <summary>native / driver / oclp / spoof / unsupported。</summary>
+    [JsonPropertyName("support_kind")]
+    public string SupportKind { get; set; } = "";
+
+    /// <summary>设备是否通过 DeviceProperties 仿冒（Skylake 核显 / AMD Lexa 等）获得支持。</summary>
+    [JsonPropertyName("spoof")]
+    public bool Spoof { get; set; }
+
     [JsonIgnore]
     public bool Enabled => !string.Equals(Status, "disabled", StringComparison.OrdinalIgnoreCase);
 
     [JsonIgnore]
-    public bool Unsupported =>
-        Text.Contains("Unsupported", StringComparison.OrdinalIgnoreCase) ||
-        Text.Contains("Unchecked", StringComparison.OrdinalIgnoreCase);
+    public bool HasOclp => Oclp.Count >= 2;
+
+    /// <summary>OCLP 可修补或仿冒可驱动的设备算受支持，不能计入「不受支持设备」。</summary>
+    [JsonIgnore]
+    public bool HasSupportPath =>
+        Spoof ||
+        string.Equals(SupportKind, "spoof", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(SupportKind, "oclp", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(SupportKind, "driver", StringComparison.OrdinalIgnoreCase) ||
+        (!string.Equals(SupportKind, "unsupported", StringComparison.OrdinalIgnoreCase) &&
+         (HasOclp ||
+          Text.Contains("仿冒", StringComparison.Ordinal) ||
+          Text.Contains("spoof", StringComparison.OrdinalIgnoreCase) ||
+          Text.Contains("OCLP", StringComparison.OrdinalIgnoreCase)));
 
     [JsonIgnore]
-    public bool HasOclp => Oclp.Count >= 2;
+    public bool Unsupported =>
+        !HasSupportPath && (
+            !Supported ||
+            string.Equals(SupportKind, "unsupported", StringComparison.OrdinalIgnoreCase) ||
+            Text.Contains("Unsupported", StringComparison.OrdinalIgnoreCase) ||
+            Text.Contains("Unchecked", StringComparison.OrdinalIgnoreCase) ||
+            Text.Contains("不受支持", StringComparison.Ordinal));
+
+    /// <summary>逐设备判定里显示的支持路径徽标；原生支持不显示。</summary>
+    [JsonIgnore]
+    public string SupportBadge =>
+        string.Equals(SupportKind, "spoof", StringComparison.OrdinalIgnoreCase) ? LocalizationService.L("仿冒") :
+        string.Equals(SupportKind, "oclp", StringComparison.OrdinalIgnoreCase) ? LocalizationService.L("OCLP") :
+        string.Equals(SupportKind, "driver", StringComparison.OrdinalIgnoreCase) ? LocalizationService.L("第三方驱动") :
+        string.Equals(SupportKind, "unsupported", StringComparison.OrdinalIgnoreCase) ? LocalizationService.L("不受支持") : "";
 
     public string StatusText => Enabled ? LocalizationService.L("启用") : LocalizationService.L("已禁用");
 }
@@ -254,7 +291,7 @@ public sealed class PromptAnswer
     [JsonPropertyName("answer")] public string Answer { get; set; } = "";
 }
 
-/// <summary>OpCore「4. Customize Kexts」里的一个候选项，字段全部来自引擎。</summary>
+/// <summary>STAY 引擎「4. Customize Kexts」里的一个候选项，字段全部来自引擎。</summary>
 public sealed class KextOption
 {
     [JsonPropertyName("name")] public string Name { get; set; } = "";
@@ -280,7 +317,7 @@ public sealed class KextOption
     public override string ToString() => Name;
 }
 
-/// <summary>OpCore「3. Customize ACPI Patch」里的一个候选项。</summary>
+/// <summary>STAY 引擎「3. Customize ACPI Patch」里的一个候选项。</summary>
 public sealed class AcpiOption
 {
     [JsonPropertyName("name")] public string Name { get; set; } = "";
@@ -290,7 +327,7 @@ public sealed class AcpiOption
     public override string ToString() => Name;
 }
 
-/// <summary>OpCore「5. Customize SMBIOS Model」里的一个机型。</summary>
+/// <summary>STAY 引擎「5. Customize SMBIOS Model」里的一个机型。</summary>
 public sealed class SmbiosOption
 {
     [JsonPropertyName("name")] public string Name { get; set; } = "";
@@ -305,7 +342,7 @@ public sealed class SmbiosOption
         : $"{Name} · {Generation} · {Cpu}";
 }
 
-/// <summary>OpCore 菜单里的一个"选择"：候选来自它自己打印的文字，界面照着画。</summary>
+/// <summary>STAY 引擎菜单里的一个"选择"：候选来自它自己打印的文字，界面照着画。</summary>
 public sealed class ChoiceOptionGroup
 {
     [JsonPropertyName("key")] public string Key { get; set; } = "";
@@ -344,8 +381,8 @@ public sealed class AppliedToggle
 }
 
 /// <summary>
-/// 界面 → 引擎的自定义选择。只写用户改过的项；没写的保持 OpCore 自己的判定。
-/// 字段名与 engine/efi/cli.py 的 --options 一致。
+/// 界面 → 引擎的自定义选择。只写用户改过的项；没写的保持 STAY 引擎自己的判定。
+/// 字段名与 engine/STAY_efi/cli.py 的 --options 一致。
 /// </summary>
 public sealed class EngineOptions
 {

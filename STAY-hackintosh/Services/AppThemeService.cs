@@ -161,18 +161,23 @@ public static class AppThemeService
     }
 
     /// <summary>
-    /// 背景层：底色直接用主题 Window 色（保留色相），侧栏用主题 Sidebar 色，
-    /// 两团光晕用强调色叠上去。三个画刷改完，WinUI 控件模板与层级完全不动，
-    /// 但不同主题之间的色相差异肉眼可见。
+    /// 背景层：云母（Mica Alt）需要底色透明才能看见，所以主题 Window / Sidebar 色
+    /// 只保留一层半透明着色；两团光晕仍用强调色叠上去。三个画刷改完，
+    /// WinUI 控件模板与层级完全不动，主题色相差异和桌面壁纸质感同时可见。
     /// </summary>
     private static void ApplyBackdrop(Theme theme)
     {
         var res = Application.Current.Resources;
         // 直接用主题自带的底色/侧栏色。此前浅色统一 Shift(+0.35) 把色相抹成近白，
         // 导致晨雾蓝/樱色/抹茶绿等几个浅主题看起来几乎一样。
-        var backdrop = Parse(theme.Window);
-        var sidebar = Parse(theme.Sidebar);
+        var window = Parse(theme.Window);
+        var sidebarColor = Parse(theme.Sidebar);
         var accent = Parse(theme.Accent);
+        // 云母可见性：底色接近全透明，侧栏半透明；深色稍浓以保证文字对比度。
+        var backdrop = Windows.UI.Color.FromArgb(theme.Dark ? (byte)0x30 : (byte)0x18,
+                                                 window.R, window.G, window.B);
+        var sidebar = Windows.UI.Color.FromArgb(theme.Dark ? (byte)0x70 : (byte)0x66,
+                                                sidebarColor.R, sidebarColor.G, sidebarColor.B);
         // 光晕透明度提高，让主题色在背景上真正透出来；深色主题再亮一点。
         var topOpacity = theme.Dark ? (byte)0x70 : (byte)0x50;
         var bottomOpacity = theme.Dark ? (byte)0x52 : (byte)0x3C;

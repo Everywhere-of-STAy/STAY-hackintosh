@@ -100,7 +100,7 @@ public static class BundledRuntime
         }
 
         bool needRuntime = rt?.RuntimeHash != manifest.RuntimeHash || !File.Exists(PythonExe);
-        bool needEngine = en?.EngineHash != manifest.EngineHash || !File.Exists(Path.Combine(EngineDir, "efi", "cli.py"));
+        bool needEngine = en?.EngineHash != manifest.EngineHash || !File.Exists(Path.Combine(EngineDir, "STAY_efi", "cli.py"));
         if (!needRuntime && !needEngine)
         {
             return PythonExe;

@@ -11,8 +11,8 @@ public sealed record HealthIssue(HealthSeverity Severity, string Title, string D
 /// <summary>
 /// 对已生成的 OpenCore config.plist 做只读健康自检。
 ///
-/// 检查项严格对齐 engine/efi/config.py 的 harden_config()：只核对「卡 EB / EXITBS / 恢复镜像 root_hash」
-/// 这几个反复出问题的关键点，不重复 OpCore 的全部兼容性判定，也不给「AMD 必须禁用 WhateverGreen」
+/// 检查项严格对齐 engine/STAY_efi/config.py 的 harden_config()：只核对「卡 EB / EXITBS / 恢复镜像 root_hash」
+/// 这几个反复出问题的关键点，不重复 STAY 引擎的全部兼容性判定，也不给「AMD 必须禁用 WhateverGreen」
 /// 这类已被证明错误的建议（NootRX 与 WEG 同时启用属于客观冲突，仍会提示）。
 ///
 /// 只读：不修改 EFI 的任何文件。要修请用生成页的「修复已有 EFI」按钮，那边才有备份。
@@ -52,7 +52,7 @@ public static class EfiHealthCheckService
 
         issues.Add(new HealthIssue(HealthSeverity.Ok, "配置文件已读取", $"{config}"));
 
-        // 1) 安全启动：OpCore 有时会把 SecureBootModel 设成 Default，装机阶段会校验恢复镜像 root_hash → 卡 EB。
+        // 1) 安全启动：STAY 引擎有时会把 SecureBootModel 设成 Default，装机阶段会校验恢复镜像 root_hash → 卡 EB。
         var sbm = Get(root, "Misc", "Security", "SecureBootModel") as string;
         issues.Add(string.Equals(sbm, "Disabled", StringComparison.OrdinalIgnoreCase)
             ? new HealthIssue(HealthSeverity.Ok, "SecureBootModel", $"当前值：{sbm}（装机阶段推荐）")
@@ -69,7 +69,7 @@ public static class EfiHealthCheckService
                 "用「修复已有 EFI」按钮一键改为 Signed。"));
 
         // 3) 固件 NVRAM 里曾残留过 Default 时，boot.efi 会覆盖 config 的 Disabled。
-        //    OpCore 只清 csr-active-config，从不清 secure-boot-model，所以必须显式检查。
+        //    STAY 引擎只清 csr-active-config，从不清 secure-boot-model，所以必须显式检查。
         var deleteList = Get(root, "NVRAM", "Delete", BootGuid) as List<object?>;
         var clearsSbm = deleteList?.Any(x => string.Equals(x as string, "secure-boot-model", StringComparison.OrdinalIgnoreCase)) == true;
         issues.Add(clearsSbm
@@ -92,7 +92,7 @@ public static class EfiHealthCheckService
                 "UEFI>Output>ProvideConsoleGop 关闭时部分固件会卡在 EXITBS。",
                 "用「修复已有 EFI」按钮一键开启。"));
 
-        // 6) OpCore 对「台式机 Intel 核显 + DVI/HDMI」会自动加 -igfxvesa，强制 VESA 丢失加速。
+        // 6) STAY 引擎对「台式机 Intel 核显 + DVI/HDMI」会自动加 -igfxvesa，强制 VESA 丢失加速。
         //    安装期有人临时加它绕过花屏，所以只提示、不判为失败。
         var bootArgs = Get(root, "NVRAM", "Add", BootGuid, "boot-args") as string ?? "";
         if (bootArgs.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)

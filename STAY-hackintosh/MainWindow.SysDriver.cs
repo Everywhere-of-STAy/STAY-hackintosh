@@ -241,7 +241,7 @@ public sealed partial class MainWindow
 
     private void AppendSysDriverLog(string line)
     {
-        SysDriverLogText.Text += line + Environment.NewLine;
+        AppendProgress(SysDriverProgressBar, SysDriverProgressText, SysDriverLogText, line);
     }
 
     private static string ComputeSha256(string path)

@@ -295,7 +295,7 @@ public sealed partial class MainWindow
                     Title = LocalizationService.L("确认清空 U 盘并制作启动盘"),
                     Content = LocalizationService.Lf("将完全清空 磁盘 {0}：{1}（{2}）。\n", _selectedStickDisk.Number, _selectedStickDisk.Name, _selectedStickDisk.SizeText) +
                               $"U 盘上的所有数据都会丢失，且无法撤销。\n\n" +
-                              $"写入内容：{StickEfiBox.Text}\\EFI（OpCore 原样） + Apple 恢复镜像\n" +
+                              $"写入内容：{StickEfiBox.Text}\\EFI（STAY 引擎原样） + Apple 恢复镜像\n" +
                               $"目标系统：{StickVersionCombo.Text}",
                     PrimaryButtonText = LocalizationService.L("确认制作"),
                     CloseButtonText = LocalizationService.L("取消"),
@@ -362,6 +362,6 @@ public sealed partial class MainWindow
 
     private void AppendLog(string line)
     {
-        BuildLogText.Text += line + Environment.NewLine;
+        AppendProgress(BuildProgressBar, BuildProgressText, BuildLogText, line);
     }
 }

@@ -1,0 +1,178 @@
+using System;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace StayHackintosh;
+
+/// <summary>
+/// 界面只展示一句中文阶段提示 + 一条进度条；引擎原始输出只写入隐藏控件供排错。
+/// 阶段由引擎的中文日志识别。完成/失败后进入终态并锁定，
+/// 避免收尾的"EFI 目录 / 目标系统 / SMBIOS"等日志把状态冲回默认的"正在处理"。
+/// </summary>
+public sealed partial class MainWindow
+{
+    private sealed class Phase
+    {
+        public string Text = "正在准备…";
+        public double Percent = -1;   // -1 = 忙碌（不确定进度）
+        public bool Locked;           // 终态锁定后，普通日志不再改动展示
+    }
+
+    private void AppendProgress(ProgressBar bar, TextBlock status, TextBlock hiddenLog, string line)
+    {
+        if (hiddenLog == null) return;
+
+        // 每个页面开始新任务时都会清空日志控件；第一行即为新一轮，重置进度状态。
+        bool fresh = string.IsNullOrEmpty(hiddenLog.Text);
+        hiddenLog.Text += line + Environment.NewLine;
+        if (bar == null || status == null || string.IsNullOrWhiteSpace(line)) return;
+
+        var phase = bar.Tag as Phase;
+        if (phase == null || fresh)
+        {
+            phase = new Phase();
+            bar.Tag = phase;
+            status.Text = phase.Text;
+        }
+
+        bar.Visibility = Visibility.Visible;
+        var verdict = Verdict(line);
+        if (verdict == null && phase.Locked) return;
+
+        if (verdict == "done")
+        {
+            phase.Locked = true;
+            phase.Percent = 100;
+            phase.Text = "完成";
+        }
+        else if (verdict == "failed")
+        {
+            phase.Locked = true;
+            phase.Percent = 0;
+            phase.Text = "失败";
+        }
+        else
+        {
+            var stage = ShortStage(line);
+            if (stage != null) phase.Text = stage;
+            var percent = GuessPercent(line);
+            if (percent.HasValue && percent.Value > phase.Percent) phase.Percent = percent.Value;
+        }
+
+        status.Text = phase.Text;
+        if (phase.Percent < 0)
+        {
+            bar.IsIndeterminate = true;
+        }
+        else
+        {
+            bar.IsIndeterminate = false;
+            bar.Value = phase.Percent;
+        }
+    }
+
+    private static string? Verdict(string line)
+    {
+        var s = line ?? "";
+        if (s.Contains("================ 完成", StringComparison.Ordinal) ||
+            s.Contains("EFI 目录：", StringComparison.Ordinal) ||
+            s.Contains("全部通过", StringComparison.Ordinal) ||
+            s.StartsWith("修复完成", StringComparison.Ordinal) ||
+            s.StartsWith("制作完成", StringComparison.Ordinal) ||
+            s.StartsWith("应用成功", StringComparison.Ordinal) ||
+            s.StartsWith("成功：", StringComparison.Ordinal))
+            return "done";
+
+        if (s.StartsWith("生成失败", StringComparison.Ordinal) ||
+            s.StartsWith("修复失败", StringComparison.Ordinal) ||
+            s.StartsWith("制作失败", StringComparison.Ordinal) ||
+            s.StartsWith("应用失败", StringComparison.Ordinal) ||
+            s.StartsWith("失败：", StringComparison.Ordinal) ||
+            s.Contains("错误：", StringComparison.Ordinal) ||
+            s.Contains("Exception", StringComparison.Ordinal))
+            return "failed";
+
+        return null;
+    }
+
+    private static string? ShortStage(string line)
+    {
+        var s = line ?? "";
+        // 顺序：下载/校验进行中优先，避免"[下载完成] CPUFriend"被误判成睿频阶段。
+        if (s.Contains("整理引导程序", StringComparison.Ordinal) ||
+            s.Contains("准备引导", StringComparison.Ordinal) ||
+            s.Contains("准备驱动", StringComparison.Ordinal) ||
+            s.Contains("下载", StringComparison.Ordinal) ||
+            s.Contains("校验", StringComparison.Ordinal)) return "正在准备引导程序与驱动";
+        if (s.Contains("USBMap", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("USB 定制", StringComparison.Ordinal) ||
+            s.Contains("USB 端口", StringComparison.Ordinal)) return "正在定制 USB 端口";
+        if (s.Contains("睿频", StringComparison.Ordinal) ||
+            s.Contains("CPUFriend", StringComparison.OrdinalIgnoreCase)) return "正在写入睿频数据";
+        if (s.Contains("增强", StringComparison.Ordinal) ||
+            s.Contains("config.plist", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("构建 EFI", StringComparison.Ordinal) ||
+            s.Contains("正在生成 EFI", StringComparison.Ordinal)) return "正在构建 EFI";
+        if (s.Contains("ACPI 表", StringComparison.Ordinal) ||
+            s.Contains("加载 ACPI", StringComparison.Ordinal)) return "正在读取 ACPI 表";
+        if (s.Contains("兼容", StringComparison.Ordinal)) return "正在检查兼容性";
+        if (s.Contains("macOS 版本", StringComparison.Ordinal) ||
+            s.Contains("目标 macOS", StringComparison.Ordinal) ||
+            s.Contains("Darwin", StringComparison.OrdinalIgnoreCase)) return "正在匹配系统版本";
+        if (s.Contains("硬件组合", StringComparison.Ordinal) ||
+            s.Contains("设备选择", StringComparison.Ordinal)) return "正在匹配硬件组合";
+        if (s.Contains("内核驱动", StringComparison.Ordinal) ||
+            s.Contains("所需驱动", StringComparison.Ordinal) ||
+            s.Contains("kext", StringComparison.OrdinalIgnoreCase)) return "正在匹配驱动";
+        if (s.Contains("探测", StringComparison.Ordinal) ||
+            s.Contains("端口", StringComparison.Ordinal)) return "正在探测端口";
+        if (s.Contains("编译", StringComparison.Ordinal) ||
+            s.Contains("compile", StringComparison.OrdinalIgnoreCase)) return "正在编译";
+        if (s.Contains("主题", StringComparison.Ordinal)) return "正在应用主题";
+        if (s.Contains("启动盘", StringComparison.Ordinal) ||
+            s.Contains("U 盘", StringComparison.Ordinal)) return "正在写入启动盘";
+        if (s.Contains("注入", StringComparison.Ordinal) ||
+            s.Contains("写入", StringComparison.Ordinal)) return "正在写入配置";
+        if (s.Contains("报告", StringComparison.Ordinal) ||
+            s.Contains("SMBIOS", StringComparison.OrdinalIgnoreCase)) return "正在准备参数";
+        return null;   // 无阶段信息：保留上一次文字，不回退
+    }
+
+    private static double? GuessPercent(string line)
+    {
+        var s = line ?? "";
+        // 下载/校验进行中优先，避免"[下载完成] CPUFriend"把进度直接推到 92。
+        if (s.Contains("整理引导程序", StringComparison.Ordinal) ||
+            s.Contains("准备引导", StringComparison.Ordinal) ||
+            s.Contains("准备驱动", StringComparison.Ordinal) ||
+            s.Contains("下载", StringComparison.Ordinal) ||
+            s.Contains("校验", StringComparison.Ordinal)) return 64;
+        if (s.Contains("USBMap", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("USB 定制", StringComparison.Ordinal) ||
+            s.Contains("USB 端口", StringComparison.Ordinal)) return 88;
+        if (s.Contains("睿频", StringComparison.Ordinal) ||
+            s.Contains("CPUFriend", StringComparison.OrdinalIgnoreCase)) return 92;
+        if (s.Contains("增强", StringComparison.Ordinal) ||
+            s.Contains("config.plist", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("构建 EFI", StringComparison.Ordinal) ||
+            s.Contains("正在生成 EFI", StringComparison.Ordinal)) return 80;
+        if (s.Contains("下载", StringComparison.Ordinal) ||
+            s.Contains("Download", StringComparison.OrdinalIgnoreCase)) return 60;
+        if (s.Contains("校验", StringComparison.Ordinal) ||
+            s.Contains("SHA", StringComparison.OrdinalIgnoreCase)) return 70;
+        if (s.Contains("兼容", StringComparison.Ordinal)) return 30;
+        if (s.Contains("macOS 版本", StringComparison.Ordinal) ||
+            s.Contains("目标 macOS", StringComparison.Ordinal) ||
+            s.Contains("Darwin", StringComparison.OrdinalIgnoreCase)) return 36;
+        if (s.Contains("硬件组合", StringComparison.Ordinal) ||
+            s.Contains("设备选择", StringComparison.Ordinal)) return 44;
+        if (s.Contains("内核驱动", StringComparison.Ordinal) ||
+            s.Contains("所需驱动", StringComparison.Ordinal) ||
+            s.Contains("kext", StringComparison.OrdinalIgnoreCase)) return 52;
+        if (s.Contains("ACPI 表", StringComparison.Ordinal) ||
+            s.Contains("加载 ACPI", StringComparison.Ordinal)) return 20;
+        if (s.Contains("报告", StringComparison.Ordinal) ||
+            s.Contains("SMBIOS", StringComparison.OrdinalIgnoreCase)) return 10;
+        return null;
+    }
+}

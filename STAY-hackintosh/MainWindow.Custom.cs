@@ -59,62 +59,43 @@ public sealed partial class MainWindow
         }
 
         // ── 子页 1：设备与驱动 ──────────────
+        // 引擎自主匹配：每组默认高亮引擎按当前硬件判定的推荐值，用户可直接采用；
+        // 也保留选择权——改动后把新值传回引擎，引擎按用户改后的值生成 EFI。
+        // 固件、显卡搭配、网卡/蓝牙设备及其驱动都走这里；Codec Layout 与音频方案
+        // 由引擎自动决定；macOS 26 音频固定走 HDA，不出现 OCLP 声卡选项。
         Heading(DevicesPanel, "设备与驱动选择");
-        Note(DevicesPanel, "这里列出 OpCore 按当前硬件实际提供的设备组合（音频方案始终可预设）。"
-                           + "未出现的类别表示本次检测没有可选设备；网卡方案由引擎自动处理。");
+        Note(DevicesPanel, "下列项目已由引擎按当前硬件自动匹配好推荐值，可直接采用；如需更换，在这里选好后引擎会按你的选择生成 EFI。"
+                           + "固件类型、显卡搭配、网卡与蓝牙设备/驱动均可修改；Codec Layout 与音频方案由引擎自动判定。");
 
-        if (plan.ChoiceOptions.Count > 0)
+        foreach (var group in plan.ChoiceOptions)
         {
-            foreach (var group in plan.ChoiceOptions)
+            Heading(DevicesPanel, group.Title);
+            var combo = new ComboBox { MinWidth = 300, MaxWidth = 560 };
+            ChoiceOption? selected = null;
+            foreach (var option in group.Options)
             {
-                Heading(DevicesPanel, group.Title);
-                var combo = new ComboBox { MinWidth = 300, MaxWidth = 560 };
-                ChoiceOption? selected = null;
-                foreach (var option in group.Options)
-                {
-                    combo.Items.Add(option);
-                    if (option.Value == group.Answer) selected = option;
-                }
-                _suppressCustomEvents = true;
-                combo.SelectedItem = selected ?? combo.Items.FirstOrDefault();
-                _suppressCustomEvents = false;
-
-                var capturedKey = group.Key;
-                var baseline = group.Answer;
-                combo.SelectionChanged += (_, _) =>
-                {
-                    if (_suppressCustomEvents || combo.SelectedItem is not ChoiceOption item) return;
-                    if (item.Value == baseline) _options.DeviceChoices.Remove(capturedKey);
-                    else _options.DeviceChoices[capturedKey] = item.Value;
-                };
-                _deviceCombos[group.Key] = combo;
-                DevicesPanel.Children.Add(combo);
-                Note(DevicesPanel, group.Prompt);
+                combo.Items.Add(option);
+                if (option.Value == group.Answer) selected = option;
             }
-        }
-        else
-        {
-            Note(DevicesPanel, "（这台机器的硬件组合没有触发额外选择，已自动处理。）");
+            _suppressCustomEvents = true;
+            combo.SelectedItem = selected ?? combo.Items.FirstOrDefault();
+            _suppressCustomEvents = false;
+
+            var capturedKey = group.Key;
+            var baseline = group.Answer;
+            combo.SelectionChanged += (_, _) =>
+            {
+                if (_suppressCustomEvents || combo.SelectedItem is not ChoiceOption item) return;
+                if (item.Value == baseline) _options.DeviceChoices.Remove(capturedKey);
+                else _options.DeviceChoices[capturedKey] = item.Value;
+            };
+            _deviceCombos[group.Key] = combo;
+            DevicesPanel.Children.Add(combo);
+            Note(DevicesPanel, group.Prompt);
         }
 
-        // 固件类型没有候选输出时也能选（UEFI / Legacy）
-        if (!_deviceCombos.ContainsKey("Firmware"))
-        {
-            Heading(DevicesPanel, "UEFI / Legacy 固件");
-            var fw = new ComboBox { MinWidth = 240 };
-            fw.Items.Add("UEFI");
-            fw.Items.Add("Legacy");
-            var askedFw = plan.Answers.FirstOrDefault(a => a.Prompt.Contains("UEFI", StringComparison.OrdinalIgnoreCase));
-            _suppressCustomEvents = true;
-            fw.SelectedIndex = askedFw?.Answer.Equals("no", StringComparison.OrdinalIgnoreCase) == true ? 1 : 0;
-            _suppressCustomEvents = false;
-            fw.SelectionChanged += (_, _) =>
-            {
-                if (_suppressCustomEvents) return;
-                _options.DeviceChoices["Firmware"] = fw.SelectedIndex == 0 ? "yes" : "no";
-            };
-            DevicesPanel.Children.Add(fw);
-        }
+        if (plan.ChoiceOptions.Count == 0)
+            Note(DevicesPanel, "（本次只检测到一套显卡组合，已自动处理。）");
 
         if (plan.CustomApplied.Count > 0)
             Note(DevicesPanel, $"当前已生效的自定义选择：{plan.CustomApplied.Count} 项（SMBIOS {plan.Smbios}）。");
@@ -200,7 +181,7 @@ public sealed partial class MainWindow
         ScrollerAcpi.Visibility = tag == "acpi" ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>只把与引擎推荐不同的项写进 options，其余留空让 OpCore 自己决定。</summary>
+    /// <summary>只把与引擎推荐不同的项写进 options，其余留空让 STAY 引擎自己决定。</summary>
     private void CollectCustomOptions()
     {
         foreach (var (box, name, initial) in _kextChecks)
@@ -270,7 +251,7 @@ public sealed partial class MainWindow
             RenderCompatibility();
             RenderCustomOptions();
             RenderSysDriverPage();
-            OptionsStatusText.Text = LocalizationService.L("已恢复 OpCore-Simplify 的推荐选择。");
+            OptionsStatusText.Text = LocalizationService.L("已恢复 STAY EFI 引擎的推荐选择。");
         }
         catch (Exception ex)
         {

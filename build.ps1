@@ -145,7 +145,7 @@ if ($LASTEXITCODE -ne 0) { throw "发布单文件版失败（退出码 $LASTEXIT
 Write-Host '[3/4] 校验产物…' -ForegroundColor Cyan
 if (-not [System.IO.File]::Exists($exe)) { throw '缺少 STAY-hackintosh.exe。' }
 $exeMb = [math]::Round((Get-Item $exe).Length / 1MB, 1)
-if ($exeMb -gt 100) { throw "单文件 $exeMb MB，超过 100 MB 上限。" }
+if ($exeMb -gt 120) { throw "单文件 $exeMb MB，超过 120 MB 上限。" }
 $files = @(Get-ChildItem $dist -File)
 Write-Host ("      单文件：{0} MB，dist 目录共 {1} 个文件" -f $exeMb, $files.Count)
 

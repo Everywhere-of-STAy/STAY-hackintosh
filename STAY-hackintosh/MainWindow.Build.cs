@@ -89,7 +89,7 @@ public sealed partial class MainWindow
         {
             var log = new Progress<string>(AppendLog);
 
-            AppendLog(LocalizationService.L("使用 OpCore-Simplify 生成 EFI（未经修改的上游代码）"));
+            AppendLog(LocalizationService.L("使用自研 EFI 引擎生成 EFI"));
             AppendLog(LocalizationService.Lf("  报告   : {0}", _session.ReportJson));
             AppendLog($"  ACPI   : {_session.AcpiDir}");
             AppendLog(LocalizationService.Lf("  版本   : {0}", _plan.MacOsDisplay));
@@ -104,8 +104,9 @@ public sealed partial class MainWindow
             AppendLog("");
             AppendLog(LocalizationService.L("================ 完成 ================"));
             AppendLog(LocalizationService.Lf("EFI 目录：{0}", plan.EfiDir));
-            // 启动盘页自动使用这次生成的 EFI，并按目标系统预选版本。
+            // 各下游页自动使用这次生成的 EFI：USB 定制 / 主题 / 启动盘。
             _lastEfiBuildDir = outDir;
+            UsbEfiBox.Text = outDir;
             StickEfiBox.Text = outDir;
             ThemeEfiBox.Text = outDir;
             SelectStickVersion(plan.MacOsVersion);
@@ -115,6 +116,11 @@ public sealed partial class MainWindow
                           (string.IsNullOrWhiteSpace(plan.OpenCoreBuild) ? "" : $"（构建 {plan.OpenCoreBuild}）"));
             AppendLog($"SMBIOS  ：{plan.Smbios}");
             AppendLog(LocalizationService.Lf("kext    ：{0} 个", plan.Kexts.Count));
+            // 已按成品 EFI 关闭 XhciPortLimit（macOS 11.3+ 失效），必须靠 USBMap
+            // 映射端口，否则前置/USB3/蓝牙只认前 15 个端口。引导用户进入下一步。
+            AppendLog("");
+            AppendLog(LocalizationService.L("下一步：进入「USB 定制」探测本机端口并生成 USBMap.kext，"));
+            AppendLog(LocalizationService.L("        否则 macOS 11.3+ 会限制为 15 个 USB 端口。EFI 目录已自动填入。"));
             if (AutoOpenOutput && Directory.Exists(outDir))
             {
                 try

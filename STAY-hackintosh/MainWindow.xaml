@@ -36,9 +36,9 @@
         </Grid>
 
         <!--
-            背景装饰层：柔和底色 + 两团随主题变色的光晕，只铺在最底层。
-            用 LinearGradientBrush 与 Ellipse 实现，不依赖任何第三方玻璃库，
-            上面的侧栏与内容卡片仍是 WinUI 原生画刷，视觉层级不变。
+            背景装饰层：半透明主题底色 + 两团随主题变色的光晕，只铺在最底层。
+            半透明是为了让窗口的 Mica Alt 云母材质透出来（不依赖第三方玻璃库），
+            上面的侧栏与内容卡片仍是 WinUI 原生画刷，视觉层级与可读性不变。
         -->
         <Border Grid.RowSpan="2" Grid.ColumnSpan="2" IsHitTestVisible="False"
                 Background="{ThemeResource StayBackdropBrush}">
@@ -384,7 +384,7 @@
                                     <TextBlock Text="第 3 步 · 自定义选项" FontWeight="SemiBold" />
                                     <TextBlock Text="四个子页：设备与驱动、SMBIOS 机型、Kext、ACPI 补丁。改完点「应用并重算」，再进入下一步。"
                                                TextWrapping="Wrap" />
-                                    <TextBlock Text="不确定就保持 OpCore 推荐。SMBIOS 别随便乱选：Intel 平台常用 MacBookPro / iMac 系列，AMD 平台注意内核补丁。Tahoe 音频可在设备与驱动页单独选。"
+                                    <TextBlock Text="不确定就保持 STAY 引擎推荐。SMBIOS 别随便乱选：Intel 平台常用 MacBookPro / iMac 系列，AMD 平台注意内核补丁。Tahoe 音频可在设备与驱动页单独选。"
                                                TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
                             </Border>
@@ -436,7 +436,7 @@
                             <TextBlock Text="A：检查 EFI 是否写到了 U 盘的 EFI 分区、config.plist 里 ShowPicker 是否为 True；工具写盘后已强制修正这些项。"
                                        TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock Text="Q：EFI 里为什么还有 -igfxvesa？" FontWeight="SemiBold" />
-                            <TextBlock Text="A：OpCore 对「台式机 Intel 核显 + DVI/HDMI 显示器」会自动加这个参数，强制 VESA 帧缓冲，结果是没有显卡加速。工具现在会在生成 EFI 后自动移除并写进日志；若你的旧 EFI 里还有，重新生成一次即可。"
+                            <TextBlock Text="A：STAY 引擎对「台式机 Intel 核显 + DVI/HDMI 显示器」会自动加这个参数，强制 VESA 帧缓冲，结果是没有显卡加速。工具现在会在生成 EFI 后自动移除并写进日志；若你的旧 EFI 里还有，重新生成一次即可。"
                                        TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock Text="Q：液态玻璃没生效？" FontWeight="SemiBold" />
                             <TextBlock Text="A：需要 Windows 10 19041+ 或 Windows 11 x64；设置页可关闭。若原生特效不可用，工具会自动退回普通卡片而不会崩溃。"
@@ -528,7 +528,7 @@
 
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button x:Name="BtnApplyOptions" Content="应用并重算" Click="BtnApplyOptions_Click" />
-                        <Button x:Name="BtnResetOptions" Content="恢复 OpCore 推荐" Click="BtnResetOptions_Click" />
+                        <Button x:Name="BtnResetOptions" Content="恢复 STAY 引擎推荐" Click="BtnResetOptions_Click" />
                         <ProgressRing x:Name="OptionsRing" IsActive="False" Width="20" Height="20" />
                     </StackPanel>
                     <TextBlock x:Name="OptionsStatusText" FontSize="12" TextWrapping="Wrap"
@@ -559,7 +559,7 @@
                 <!-- 页面 4：生成 EFI -->
                 <StackPanel x:Name="PageBuild" Spacing="14" Visibility="Collapsed">
                     <TextBlock Text="生成 EFI" Style="{StaticResource PageTitleStyle}" />
-                    <TextBlock Text="调用 OpCore-Simplify 生成可直接使用的 OpenCore EFI 目录。" Style="{StaticResource PageSubtitleStyle}" />
+                    <TextBlock Text="调用 STAY EFI 引擎生成可直接使用的 OpenCore EFI 目录。" Style="{StaticResource PageSubtitleStyle}" />
 
                     <Border Style="{StaticResource SectionCardStyle}">
                         <StackPanel Spacing="10">
@@ -598,13 +598,15 @@
                         </StackPanel>
                     </Border>
 
-                    <Expander Header="操作日志" HorizontalAlignment="Stretch">
-                        <ScrollViewer Height="220" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
-                            <TextBlock x:Name="BuildLogText" FontFamily="Consolas" FontSize="12"
-                                       TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                       Text="等待开始…" />
-                        </ScrollViewer>
-                    </Expander>
+                    <Border Style="{StaticResource CompactCardStyle}">
+                        <StackPanel Spacing="6">
+                            <TextBlock x:Name="BuildProgressText" Text="准备中…" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <ProgressBar x:Name="BuildProgressBar" Minimum="0" Maximum="100"
+                                         Height="6" IsIndeterminate="True" Visibility="Collapsed" />
+                            <TextBlock x:Name="BuildLogText" Visibility="Collapsed" Text="" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
 
@@ -632,13 +634,8 @@
                         <StackPanel x:Name="SysDriverHost" Spacing="10" />
                     </Border>
 
-                    <Expander Header="操作日志" HorizontalAlignment="Stretch">
-                        <ScrollViewer Height="180" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
-                            <TextBlock x:Name="SysDriverLogText" FontFamily="Consolas" FontSize="12"
-                                       TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                       Text="等待下载…" />
-                        </ScrollViewer>
-                    </Expander>
+                    <!-- 原始输出仅内部留存，界面只显示上方进度条与阶段提示 -->
+                    <TextBlock x:Name="SysDriverLogText" Visibility="Collapsed" Text="" />
                 </StackPanel>
 
 
@@ -652,16 +649,14 @@
                     <!-- 步骤 -->
                     <Border Style="{StaticResource SectionCardStyle}">
                         <StackPanel Spacing="8">
-                            <TextBlock Text="怎么定制（3 步）" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock Text="怎么定制（推荐一键自动）" Style="{StaticResource SectionTitleStyle}" />
                             <TextBlock Text="macOS 只认前 15 个 USB 端口，端口没映射好会出现 USB3 变 USB2、蓝牙/摄像头失效、睡眠唤醒异常。本工具在本机直接探测真实端口，全程内置无需外部工具。"
                                        Style="{StaticResource HintTextStyle}" />
                             <TextBlock TextWrapping="Wrap" FontSize="12" LineHeight="20"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-                                <Run Text="① 点「探测本机端口」→ 列出所有 USB 口。逐个把 USB 设备插到每个物理口，每插一个就点一次「重新探测」，工具会记住见过的设备并自动补全端口类型。" />
+                                <Run Text="★ 一键自动：选好 EFI 目录，点「一键自动定制」——自动探测端口、按物理属性推断类型、生成标准 USBMap.kext 并注入 EFI，无需插拔设备。" />
                                 <LineBreak />
-                                <Run Text="② 勾选要保留的口（macOS 每控制器最多 15 个）、给每个口选正确的物理类型，Type-C 和内部蓝牙/摄像头务必选对。" />
-                                <LineBreak />
-                                <Run Text="③ 选好 EFI 目录，点「生成并注入 EFI」——工具生成标准 USBMap.kext、改好 config.plist 并备份原文件。" />
+                                <Run Text="手动（高级）：若自动结果需微调，再点「探测本机端口」，逐个插拔补全类型、勾选要保留的口后「生成并注入 EFI」。" />
                             </TextBlock>
                         </StackPanel>
                     </Border>
@@ -715,8 +710,16 @@
                                 <TextBlock Text="机型标识（SMBIOS，影响匹配；默认 MacPro7,1 通用）" FontWeight="SemiBold" FontSize="12" />
                                 <TextBox x:Name="UsbModelBox" Text="MacPro7,1" PlaceholderText="如 MacPro7,1 / iMac20,2" />
                             </StackPanel>
+                            <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="8" Padding="12">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="一键自动定制（推荐）" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="自动探测本机 USB 端口 → 推断端口类型 → 生成 USBMap.kext → 注入 EFI。无需插拔设备、无需勾选。机型标识留默认即可。"
+                                               FontSize="12" TextWrapping="Wrap" />
+                                    <Button x:Name="BtnUsbAuto" Content="⚡ 一键自动定制" Style="{StaticResource AccentButtonStyle}" Click="BtnUsbAuto_Click" />
+                                </StackPanel>
+                            </Border>
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <Button x:Name="BtnUsbGenerate" Content="生成并注入 EFI" Style="{StaticResource AccentButtonStyle}" Click="BtnUsbGenerate_Click" IsEnabled="False" />
+                                <Button x:Name="BtnUsbGenerate" Content="按勾选手动生成" Click="BtnUsbGenerate_Click" IsEnabled="False" />
                                 <Button x:Name="BtnUsbInspect" Content="检查当前 EFI" Click="BtnUsbInspect_Click" />
                             </StackPanel>
                             <TextBlock Text="生成的 USBMap.kext 使用 Apple 原生格式，不依赖任何第三方 kext；注入前会自动备份原 config.plist。"
@@ -742,14 +745,13 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 日志 -->
-                    <Expander Header="操作日志" HorizontalAlignment="Stretch">
-                        <ScrollViewer Height="180" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
-                            <TextBlock x:Name="UsbLogText" FontFamily="Consolas" FontSize="12"
-                                       TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                       Text="等待操作…" />
-                        </ScrollViewer>
-                    </Expander>
+                    <Border Style="{StaticResource CompactCardStyle}">
+                        <StackPanel Spacing="6">
+                            <TextBlock x:Name="UsbProgressText" Text="准备中…" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="UsbLogText" Visibility="Collapsed" Text="" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
 
@@ -934,13 +936,15 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 日志：折叠区，默认收起，不再霸占版面 -->
-                    <Expander Header="操作日志" HorizontalAlignment="Stretch">
-                        <ScrollViewer Height="140" VerticalScrollBarVisibility="Auto">
-                            <TextBlock x:Name="EfiEditLogText" FontFamily="Consolas" FontSize="12"
-                                       TextWrapping="Wrap" IsTextSelectionEnabled="True" Text="等待操作…" />
-                        </ScrollViewer>
-                    </Expander>
+                    <Border Style="{StaticResource CompactCardStyle}">
+                        <StackPanel Spacing="6">
+                            <TextBlock x:Name="EfiEditProgressText" Text="准备中…" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <ProgressBar x:Name="EfiEditProgressBar" Minimum="0" Maximum="100"
+                                         Height="6" IsIndeterminate="True" Visibility="Collapsed" />
+                            <TextBlock x:Name="EfiEditLogText" Visibility="Collapsed" Text="" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
 
@@ -1019,13 +1023,15 @@
                         </StackPanel>
                     </Border>
 
-                    <Expander Header="操作日志" HorizontalAlignment="Stretch">
-                        <ScrollViewer Height="180" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
-                            <TextBlock x:Name="SsdtLogText" FontFamily="Consolas" FontSize="12"
-                                       TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                       Text="等待操作…" />
-                        </ScrollViewer>
-                    </Expander>
+                    <Border Style="{StaticResource CompactCardStyle}">
+                        <StackPanel Spacing="6">
+                            <TextBlock x:Name="SsdtProgressText" Text="准备中…" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <ProgressBar x:Name="SsdtProgressBar" Minimum="0" Maximum="100"
+                                         Height="6" IsIndeterminate="True" Visibility="Collapsed" />
+                            <TextBlock x:Name="SsdtLogText" Visibility="Collapsed" Text="" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
 
@@ -1334,13 +1340,15 @@
                         </Grid>
                     </StackPanel>
 
-                    <Expander Header="操作日志" HorizontalAlignment="Stretch">
-                        <ScrollViewer Height="180" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
-                            <TextBlock x:Name="ThemeLogText" FontFamily="Consolas" FontSize="12"
-                                       TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                       Text="等待操作…" />
-                        </ScrollViewer>
-                    </Expander>
+                    <Border Style="{StaticResource CompactCardStyle}">
+                        <StackPanel Spacing="6">
+                            <TextBlock x:Name="ThemeProgressText" Text="准备中…" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <ProgressBar x:Name="ThemeProgressBar" Minimum="0" Maximum="100"
+                                         Height="6" IsIndeterminate="True" Visibility="Collapsed" />
+                            <TextBlock x:Name="ThemeLogText" Visibility="Collapsed" Text="" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
                 <!-- 页面 6：制作启动盘 -->
@@ -1447,13 +1455,8 @@
                         </StackPanel>
                     </Border>
 
-                    <Expander Header="操作日志" HorizontalAlignment="Stretch">
-                        <ScrollViewer Height="200" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
-                            <TextBlock x:Name="StickLogText" FontFamily="Consolas" FontSize="12"
-                                       TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                                       Text="等待开始…" />
-                        </ScrollViewer>
-                    </Expander>
+                    <!-- 原始输出仅内部留存，界面只显示上方进度条与阶段提示 -->
+                    <TextBlock x:Name="StickLogText" Visibility="Collapsed" Text="" />
                 </StackPanel>
 
 

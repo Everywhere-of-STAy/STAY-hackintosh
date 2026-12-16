@@ -15,7 +15,7 @@ public sealed partial class MainWindow
     private bool _efiEditLoaded;
 
     private void EfiEditLog(string message) =>
-        EfiEditLogText.Text = (EfiEditLogText.Text == "等待操作…" ? "" : EfiEditLogText.Text + "\n") + message;
+        AppendProgress(EfiEditProgressBar, EfiEditProgressText, EfiEditLogText, message);
 
     private async void BtnBrowseEfiEdit_Click(object sender, RoutedEventArgs e)
     {

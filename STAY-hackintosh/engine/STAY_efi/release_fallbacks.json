@@ -1,0 +1,56 @@
+{
+  "AppleALC": {
+    "product_name": "AppleALC",
+    "id": 397851517,
+    "url": "https://github.com/dortania/build-repo/releases/download/AppleALC-ff01db2/AppleALC-1.9.9-RELEASE.zip",
+    "sha256": "68c13a7712077d6de9978f03361dc31ee762011e0a6b80324ccd74247bc67062"
+  },
+  "CPUFriend": {
+    "product_name": "CPUFriend",
+    "id": 232063390,
+    "url": "https://github.com/dortania/build-repo/releases/download/CPUFriend-30c7733/CPUFriend-1.3.1-RELEASE.zip",
+    "sha256": "d2e34f4c0a520216b8fbb2a0b4c853ac626b2d592bd005e524ed471925f5996a"
+  },
+  "Lilu": {
+    "product_name": "Lilu",
+    "id": 470824912,
+    "url": "https://github.com/dortania/build-repo/releases/download/Lilu-05001c3/Lilu-1.7.3-RELEASE.zip",
+    "sha256": "3fd1655c5664032f9b35ccceb8dd7dd4576b126bdbf2efa846b264ddbf014c19"
+  },
+  "RealtekRTL8111": {
+    "product_name": "RealtekRTL8111",
+    "id": 130015132,
+    "url": "https://github.com/Mieze/RTL8111_driver_for_OS_X/releases/download/2.4.2/RealtekRTL8111-V2.4.2.zip",
+    "sha256": null
+  },
+  "RestrictEvents": {
+    "product_name": "RestrictEvents",
+    "id": 232065220,
+    "url": "https://github.com/dortania/build-repo/releases/download/RestrictEvents-9265e78/RestrictEvents-1.1.7-RELEASE.zip",
+    "sha256": "e5a8c15adeba9251be2709899214fe7fd847f6d38fca6c09adb65e9b2af64f0a"
+  },
+  "SimpleHDA": {
+    "product_name": "SimpleHDA",
+    "id": 840950104,
+    "url": "https://github.com/laobamac/SimpleHDA/releases/download/v1.0.3/SimpleHDA-Tahoe-v1.0.3-RELEASE.zip",
+    "sha256": "b7876d9dc18da056d9dd9467fc4a2efc6bc8b64daeccf6a023770096c0a8dc3e"
+  },
+  "USBToolBox": {
+    "product_name": "USBToolBox",
+    "id": 263664926,
+    "url": "https://github.com/USBToolBox/kext/releases/download/1.2.0/USBToolBox-1.2.0-RELEASE.zip",
+    "sha256": "c315a3a5acfd496dd97d0d19b4fbd1d487103d2fd541c5651583d4c9cebcfe07"
+  },
+  "VirtualSMC": {
+    "product_name": "VirtualSMC",
+    "id": 470846329,
+    "url": "https://github.com/dortania/build-repo/releases/download/VirtualSMC-ebea726/VirtualSMC-1.3.9-RELEASE.zip",
+    "sha256": "362025aefa86a2130458475d5cad72cf64e1d67a3f40d5221b7d15ec6a13c523"
+  },
+  "WhateverGreen": {
+    "product_name": "WhateverGreen",
+    "id": 470848296,
+    "url": "https://github.com/dortania/build-repo/releases/download/WhateverGreen-17a7874/WhateverGreen-1.7.2-RELEASE.zip",
+    "sha256": "51d6b1bb19cf70c7de4426dec082944ca55e96f75f6d2e6ba6fd22c533d1dc45"
+  }
+}

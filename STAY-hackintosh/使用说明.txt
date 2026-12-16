@@ -1,4 +1,4 @@
-STAY-hackintosh 1.0.1
+STAY-hackintosh 1.0.2
 =====================
 
 Windows 端的 OpenCore EFI 生成工具。硬件采集、兼容性判定、config.plist 拼装与 EFI 生成
@@ -7,7 +7,7 @@ Windows 端的 OpenCore EFI 生成工具。硬件采集、兼容性判定、conf
 
 一、发布形态（单文件，内置 .NET）
 ------------
-STAY-hackintosh-1.0.1.zip（约 97 MB）里只有一个 STAY-hackintosh.exe：
+STAY-hackintosh-1.0.2.zip（约 97 MB）里只有一个 STAY-hackintosh.exe：
 解压后双击即可，不需要安装 .NET、不需要 Python、不需要「首次运行.bat」，
 也不需要把一堆 DLL 放在同一个文件夹。拷贝时只拷这一个 exe 就行。
 

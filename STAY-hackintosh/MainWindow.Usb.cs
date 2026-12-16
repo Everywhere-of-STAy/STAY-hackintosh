@@ -218,6 +218,66 @@ public sealed partial class MainWindow
         3 => 2, 8 => 3, 9 => 4, 10 => 5, 255 => 6, _ => 1
     };
 
+    // ── ①' 一键自动 ───────────────────────────────────────────────────────
+
+    /// <summary>一键自动：探测→推断类型→生成→注入，全程引擎内完成，不再回传方案 JSON。</summary>
+    private async void BtnUsbAuto_Click(object sender, RoutedEventArgs e)
+    {
+        var efi = UsbEfiBox.Text?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(efi) || !Directory.Exists(efi))
+        {
+            UsbLog(LocalizationService.L("请先选择有效的 EFI 目录（内含 EFI/OC/config.plist）。"));
+            return;
+        }
+        var model = string.IsNullOrWhiteSpace(UsbModelBox.Text) ? "MacPro7,1" : UsbModelBox.Text.Trim();
+
+        BtnUsbAuto.IsEnabled = false;
+        UsbProgressBar.Visibility = Visibility.Visible;
+        UsbLog(LocalizationService.L("⚡ 一键自动定制：探测 → 推断类型 → 生成 → 注入…"));
+        var jsonOut = Path.Combine(Path.GetTempPath(), "STAY-hackintosh",
+            $"usb-auto-{Guid.NewGuid():N}.json");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(jsonOut)!);
+            var progress = new Progress<string>(s => UsbLog("  " + s));
+            var code = await EngineRunner.RunUsbMapAsync(
+                $"auto --efi \"{efi}\" --model \"{model}\" --json \"{jsonOut}\"", progress);
+            if (code != 0)
+            {
+                UsbLog(LocalizationService.L("✗ 自动定制失败：") + ReadUsbError(jsonOut));
+                return;
+            }
+            using var doc = JsonDocument.Parse(File.ReadAllText(jsonOut));
+            var root = doc.RootElement;
+            if (root.TryGetProperty("ok", out var ok) && ok.GetBoolean())
+            {
+                var ctrl = root.TryGetProperty("controllers", out var c) ? c.GetInt32() : 0;
+                var ports = root.TryGetProperty("ports", out var p) ? p.GetInt32() : 0;
+                UsbLog(LocalizationService.Lf("✓ 完成：{0} 个控制器 / {1} 个端口已自动映射并注入。", ctrl, ports));
+                if (root.TryGetProperty("kexts_removed", out var rm) && rm.GetArrayLength() > 0)
+                    UsbLog(LocalizationService.L("  已移除冲突 kext：") + string.Join("、", rm.EnumerateArray().Select(x => x.GetString())));
+                if (root.TryGetProperty("backup", out var bak))
+                    UsbLog(LocalizationService.L("  原配置已备份：") + Path.GetFileName(bak.GetString()));
+                UsbLog(LocalizationService.L("下一步：把 EFI 拷到 U 盘，进系统逐个验证 USB 口。如需微调，可用下方手动模式。"));
+            }
+            else
+            {
+                UsbLog(LocalizationService.L("✗ 自动定制失败：") +
+                    (root.TryGetProperty("error", out var ev) ? ev.GetString() : "未知错误"));
+            }
+        }
+        catch (Exception ex)
+        {
+            UsbLog(LocalizationService.L("自动定制异常：") + ex.Message);
+        }
+        finally
+        {
+            BtnUsbAuto.IsEnabled = true;
+            UsbProgressBar.Visibility = Visibility.Collapsed;
+            try { File.Delete(jsonOut); } catch { }
+        }
+    }
+
     // ── ② 生成 + 注入 ─────────────────────────────────────────────────────
 
     private async void BtnUsbGenerate_Click(object sender, RoutedEventArgs e)
@@ -255,7 +315,8 @@ public sealed partial class MainWindow
             temp = Path.Combine(Path.GetTempPath(), "STAY-hackintosh", "usbmap-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temp);
             var planPath = Path.Combine(temp, "plan.json");
-            File.WriteAllText(planPath, plan, Encoding.UTF8);
+            // Encoding.UTF8 会写 BOM，部分 Python/JSON 解析器不接受；统一输出无 BOM UTF-8
+            File.WriteAllText(planPath, plan, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
             var genJson = Path.Combine(temp, "gen.json");
             var progress = new Progress<string>(s => UsbLog("  " + s));
@@ -488,7 +549,7 @@ public sealed partial class MainWindow
 
     private void UsbLog(string line)
     {
-        UsbLogText.Text += line + Environment.NewLine;
+        AppendProgress(UsbProgressBar, UsbProgressText, UsbLogText, line);
     }
 
     // ── JsonElement 便捷读取 ──────────────────────────────────────────────

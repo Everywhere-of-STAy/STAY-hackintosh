@@ -5,7 +5,7 @@ namespace StayHackintosh.Services;
 
 /// <summary>
 /// 主题库与主题编辑器的数据层。主题统存在 %LOCALAPPDATA%\STAY-hackintosh\Themes，
-/// 每个主题是一个带 theme.json 的文件夹；真正的资源生成与打包由 engine/tools/theme_studio.py 做。
+/// 每个主题是一个带 theme.json 的文件夹；真正的资源生成与打包由 engine/STAY_tools/theme_studio.py 做。
 /// </summary>
 public static class ThemeEditorService
 {

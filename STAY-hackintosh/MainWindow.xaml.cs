@@ -24,7 +24,7 @@ public sealed partial class MainWindow : Window
     private EngineSession? _session;
     private EnginePlan? _plan;
 
-    // 用户在「自定义选项」页改过的项；没改的保持 OpCore-Simplify 自己的判定。
+    // 用户在「自定义选项」页改过的项；没改的保持 STAY EFI 引擎自己的判定。
     private EngineOptions _options = new();
     private readonly List<(CheckBox Box, string Name, bool Initial)> _kextChecks = new();
     private readonly List<(CheckBox Box, string Name, bool Initial)> _patchChecks = new();
@@ -86,9 +86,22 @@ public sealed partial class MainWindow : Window
         catch { /* 某些环境不支持 */ }
         PerfLog.Mark("MW: window sized");
 
-        // 原生 WinUI 3 标题栏与 Mica 材质，窗口由系统绘制边框与最小/最大化/关闭按钮。
-        try { SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop(); }
-        catch (Exception ex) { AppThemeService.WriteDiag("Mica: " + ex.Message); }
+        // 原生 WinUI 3 标题栏 + 云母（Mica Alt）材质，窗口由系统绘制边框与最小/最大化/关闭按钮。
+        // BaseAlt 比 Base 更明显地透出桌面壁纸色调；底层装饰层改为半透明后云母才真正可见。
+        // 老系统不支持 BaseAlt 时回落普通 Mica，再不支持则由纯色画刷兜底。
+        try
+        {
+            SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop
+            {
+                Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt
+            };
+        }
+        catch (Exception ex)
+        {
+            AppThemeService.WriteDiag("MicaAlt: " + ex.Message);
+            try { SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop(); }
+            catch (Exception ex2) { AppThemeService.WriteDiag("Mica: " + ex2.Message); }
+        }
         PerfLog.Mark("MW: backdrop set");
 
         _repoSearchTimer.Tick += RepoSearchTimer_Tick;
@@ -175,8 +188,10 @@ public sealed partial class MainWindow : Window
     // ── 导航 ────────────────────────────────────────────────────────────────
     // 侧边栏列主步骤 + 工具页；settings 是工具页，不参与 StepOrder 步骤计数。
     private static readonly string[] SidebarTags = { "home", "guide", "hardware", "compat", "custom", "build", "sysdriver", "usbmap", "efiedit", "ssdt", "theme", "image" };
-    private static readonly string[] StepOrder = { "hardware", "compat", "custom", "build", "theme", "image" };
-    private static readonly string[] StepNames = { "硬件检测", "兼容性", "自定义选项", "生成 EFI", "主题", "制作启动盘" };
+    // USB 定制并入主流程，紧跟在「生成 EFI」之后：关闭 XhciPortLimit 后必须靠
+    // USBMap 映射端口，否则 macOS 11.3+ 只能用 15 个端口，蓝牙/前置 USB 会失效。
+    private static readonly string[] StepOrder = { "hardware", "compat", "custom", "build", "usbmap", "theme", "image" };
+    private static readonly string[] StepNames = { "硬件检测", "兼容性", "自定义选项", "生成 EFI", "USB 定制", "主题", "制作启动盘" };
 
     private void BtnOpenSettings_Click(object sender, RoutedEventArgs e) => ShowPage("settings");
 
@@ -312,8 +327,9 @@ public sealed partial class MainWindow : Window
 
     private void UpdateStepFooter(string tag)
     {
-        // 首页 / 使用指南 / 系统内驱动 / USB 定制 / 设置是独立工具页，不属于主流程，隐藏流程导航。
-        var isToolPage = tag is "home" or "guide" or "sysdriver" or "usbmap" or "efiedit" or "ssdt" or "settings";
+        // 首页 / 使用指南 / 系统内驱动 / EFI 编辑 / SSDT / 设置是独立工具页，不属于主流程。
+        // USB 定制已并入主流程（在「生成 EFI」之后），因此不再隐藏流程导航。
+        var isToolPage = tag is "home" or "guide" or "sysdriver" or "efiedit" or "ssdt" or "settings";
         StepFooter.Visibility = isToolPage ? Visibility.Collapsed : Visibility.Visible;
         if (isToolPage) return;
         var index = Array.IndexOf(StepOrder, tag);

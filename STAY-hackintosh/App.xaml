@@ -31,14 +31,14 @@
             <SolidColorBrush x:Key="TextOnAccentFillColorSelectedTextBrush" Color="#FFFFFFFF" />
 
             <!--
-                背景层画刷：只用于 MainWindow 最底下一层装饰（柔和底色 + 两团主题色光晕）。
-                上面的侧栏 / 内容卡片仍用 WinUI 原生 ThemeResource 画刷，观感不变，
-                只是从原本单调的 Mica 底色变成有层次的渐变。主题切换时由
-                AppThemeService 就地改这几个画刷的颜色。
+                背景层画刷：只用于 MainWindow 最底下一层装饰（轻薄底色 + 两团主题色光晕）。
+                关键：底色与侧栏必须半透明，窗口的 Mica Alt 云母材质才能透出来；
+                上面的内容卡片仍用 WinUI 原生 ThemeResource 画刷，保证文字对比度。
+                主题切换时由 AppThemeService 就地改这几个画刷的颜色（含 alpha）。
             -->
-            <SolidColorBrush x:Key="StayBackdropBrush" Color="#FFF2F6FC" />
-            <!-- 侧栏底色：跟随主题，让浅色主题之间的色相差异真正显示出来。 -->
-            <SolidColorBrush x:Key="StaySidebarBrush" Color="#FFE6EEFA" />
+            <SolidColorBrush x:Key="StayBackdropBrush" Color="#18F2F6FC" />
+            <!-- 侧栏底色：半透明主题色，云母壁纸质感 + 主题色相都能看见。 -->
+            <SolidColorBrush x:Key="StaySidebarBrush" Color="#66E6EEFA" />
             <!-- 径向渐变：中心有颜色、边缘透明，光晕自然晕开而不是硬边圆斑。
                  第一个 GradientStop 的颜色由 AppThemeService 随主题更新。 -->
             <RadialGradientBrush x:Key="StayGlowTopBrush" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">

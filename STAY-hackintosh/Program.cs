@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -26,6 +28,7 @@ namespace StayHackintosh
         {
             StayHackintosh.Services.PerfLog.Mark("MAIN_ENTER");
             GuardFolderDeployment();
+            EnsureAdministrator();
             WinRT.ComWrappersSupport.InitializeComWrappers();
             StayHackintosh.Services.PerfLog.Mark("COMWRAPPERS_DONE");
 
@@ -37,6 +40,43 @@ namespace StayHackintosh
                 new App();
             });
             StayHackintosh.Services.PerfLog.Mark("MAIN_EXIT");
+        }
+
+        /// <summary>
+        /// 以普通权限启动后按需提权。
+        ///
+        /// manifest 声明 asInvoker，是为了避免标准账户 / 关闭 UAC 的电脑上
+        /// Windows 直接拒绝整个 exe（弹「此应用无法在你的电脑上运行」）。
+        /// 本工具的采集 ACPI、写启动盘、挂载 EFI 分区确实需要管理员权限，
+        /// 所以这里检测一次：不是管理员就用 runas 重启自身并弹一次 UAC；
+        /// 用户拒绝 UAC 时仍以普通权限进主界面（仅写盘等功能会提示）。
+        /// </summary>
+        private static void EnsureAdministrator()
+        {
+            try
+            {
+                using var identity = WindowsIdentity.GetCurrent();
+                var principal = new WindowsPrincipal(identity);
+                if (principal.IsInRole(WindowsBuiltInRole.Administrator)) return;
+
+                var exe = Environment.ProcessPath;
+                if (string.IsNullOrEmpty(exe)) return;
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = exe,
+                    UseShellExecute = true,
+                    Verb = "runas"
+                };
+                Process.Start(psi);
+                // 提权实例已启动；当前普通权限实例直接退出，避免开两个窗口。
+                Environment.Exit(0);
+            }
+            catch
+            {
+                // 用户点了 UAC 的「否」，或策略禁止提权：保留普通权限实例继续运行。
+                StayHackintosh.Services.PerfLog.Mark("ELEVATION_DECLINED");
+            }
         }
 
         /// <summary>

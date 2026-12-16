@@ -7,7 +7,7 @@ namespace StayHackintosh.Services;
 
 /// <summary>
 /// 通过 WMI / 注册表采集硬件信息。
-/// 检测思路参考 OpCore-Simplify 的硬件报告采集（BSD-3-Clause, lzhoang2801）。
+/// 检测思路参考 STAY EFI 引擎的硬件报告采集（BSD-3-Clause, lzhoang2801）。
 ///
 /// 优化要点（2026-12-15）：
 ///   1. 7 项探测并行执行，WMI 串行等待改为并发，显著缩短检测耗时。

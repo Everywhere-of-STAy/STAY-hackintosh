@@ -5,7 +5,11 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <!-- 普通权限启动：若声明 requireAdministrator，标准账户或关闭了 UAC 的电脑
+             会在双击时直接被 Windows 拒绝并提示"此应用无法在你的电脑上运行"。
+             采集 ACPI / 写启动盘 / 挂载 EFI 分区确实需要管理员权限，
+             改由 Program.Main 在这些操作前按需 runas 提权。 -->
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>
