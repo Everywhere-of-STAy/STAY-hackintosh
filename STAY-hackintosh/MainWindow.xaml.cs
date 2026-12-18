@@ -75,13 +75,19 @@ public sealed partial class MainWindow : Window
         try
         {
             // 尽量用满屏幕：主题商店一屏能看到更多缩略图
+            // GetWorkArea 返回 DIP，Resize/Move 也收 DIP，单位一致。
+            // 尺寸再夹一层工作区上限：小屏/高 DPI 下不让窗口超出可视区，
+            // 否则按钮会跑到屏幕外点不到。
             var work = GetWorkArea();
-            var w = Math.Min(1360, Math.Max(1100, (int)((work.Right - work.Left) * 0.92)));
-            var h = Math.Min(880, Math.Max(760, (int)((work.Bottom - work.Top) * 0.94)));
+            var workW = work.Right - work.Left;
+            var workH = work.Bottom - work.Top;
+            // 理想尺寸：工作区的 92%/94%，再夹到 [最小, 上限]，且绝不超出工作区。
+            var w = Math.Clamp((int)(workW * 0.92), Math.Min(1100, workW - 40), Math.Min(1360, workW - 40));
+            var h = Math.Clamp((int)(workH * 0.94), Math.Min(760, workH - 40), Math.Min(900, workH - 40));
             AppWindow.Resize(new Windows.Graphics.SizeInt32(w, h));
             AppWindow.Move(new Windows.Graphics.PointInt32(
-                work.Left + Math.Max(0, (work.Right - work.Left - w) / 2),
-                work.Top + Math.Max(0, (work.Bottom - work.Top - h) / 2)));
+                work.Left + Math.Max(0, (workW - w) / 2),
+                work.Top + Math.Max(0, (workH - h) / 2)));
         }
         catch { /* 某些环境不支持 */ }
         PerfLog.Mark("MW: window sized");
@@ -160,34 +166,32 @@ public sealed partial class MainWindow : Window
     /// <summary>取当前窗口所在显示器的可用工作区（物理像素）。</summary>
     private Win32Rect GetWorkArea()
     {
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        var monitor = MonitorFromWindow(hwnd, 2 /* MONITOR_DEFAULTTONEAREST */);
-        var info = new MonitorInfo { cbSize = Marshal.SizeOf<MonitorInfo>() };
-        GetMonitorInfo(monitor, ref info);
-        var area = info.rcWork;
-        if (area.Right <= area.Left || area.Bottom <= area.Top)
-            area = new Win32Rect { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
-        return area;
+        // 必须用 DIP（设备无关像素）：AppWindow.Resize/Move 的参数单位是 DIP，
+        // 而 Win32 GetMonitorInfo 的 rcWork 是物理像素。高 DPI 屏（125%/150%）
+        // 上把物理像素当 DIP 用，窗口会被放大到超出屏幕，导致按钮跑出可视区、
+        // 点不到、显示不全——正是「全屏后 UI 位置错误」的根因。
+        // DisplayArea.WorkArea 由 WinAppSDK 按 DIP 返回，与 AppWindow 天生配套。
+        try
+        {
+            var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest)?.WorkArea;
+            if (area is { Width: > 0, Height: > 0 })
+                return new Win32Rect
+                {
+                    Left = area.Value.X, Top = area.Value.Y,
+                    Right = area.Value.X + area.Value.Width,
+                    Bottom = area.Value.Y + area.Value.Height,
+                };
+        }
+        catch { /* 回落到下面的安全值 */ }
+        return new Win32Rect { Left = 0, Top = 0, Right = 1600, Bottom = 900 };
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Win32Rect { public int Left, Top, Right, Bottom; }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MonitorInfo
-    {
-        public int cbSize;
-        public Win32Rect rcMonitor;
-        public Win32Rect rcWork;
-        public uint dwFlags;
-    }
-
-    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
-    [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
-
     // ── 导航 ────────────────────────────────────────────────────────────────
     // 侧边栏列主步骤 + 工具页；settings 是工具页，不参与 StepOrder 步骤计数。
-    private static readonly string[] SidebarTags = { "home", "guide", "hardware", "compat", "custom", "build", "sysdriver", "usbmap", "efiedit", "ssdt", "theme", "image" };
+    private static readonly string[] SidebarTags = { "home", "guide", "hardware", "compat", "custom", "build", "sysdriver", "usbmap", "ssdt", "theme", "image" };
     // USB 定制并入主流程，紧跟在「生成 EFI」之后：关闭 XhciPortLimit 后必须靠
     // USBMap 映射端口，否则 macOS 11.3+ 只能用 15 个端口，蓝牙/前置 USB 会失效。
     private static readonly string[] StepOrder = { "hardware", "compat", "custom", "build", "usbmap", "theme", "image" };
@@ -224,7 +228,6 @@ public sealed partial class MainWindow : Window
         PageBuild.Visibility = tag == "build" ? Visibility.Visible : Visibility.Collapsed;
         PageSysDriver.Visibility = tag == "sysdriver" ? Visibility.Visible : Visibility.Collapsed;
         PageUsbMap.Visibility = tag == "usbmap" ? Visibility.Visible : Visibility.Collapsed;
-        PageEfiEdit.Visibility = tag == "efiedit" ? Visibility.Visible : Visibility.Collapsed;
         PageSsdt.Visibility = tag == "ssdt" ? Visibility.Visible : Visibility.Collapsed;
         PageTheme.Visibility = tag == "theme" ? Visibility.Visible : Visibility.Collapsed;
         PageImage.Visibility = tag == "image" ? Visibility.Visible : Visibility.Collapsed;
@@ -329,7 +332,7 @@ public sealed partial class MainWindow : Window
     {
         // 首页 / 使用指南 / 系统内驱动 / EFI 编辑 / SSDT / 设置是独立工具页，不属于主流程。
         // USB 定制已并入主流程（在「生成 EFI」之后），因此不再隐藏流程导航。
-        var isToolPage = tag is "home" or "guide" or "sysdriver" or "efiedit" or "ssdt" or "settings";
+        var isToolPage = tag is "home" or "guide" or "sysdriver" or "ssdt" or "settings";
         StepFooter.Visibility = isToolPage ? Visibility.Collapsed : Visibility.Visible;
         if (isToolPage) return;
         var index = Array.IndexOf(StepOrder, tag);

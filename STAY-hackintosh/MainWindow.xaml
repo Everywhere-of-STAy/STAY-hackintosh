@@ -142,13 +142,6 @@
                             <TextBlock Grid.Column="1" Text="USB 定制" />
                         </Grid>
                     </ListViewItem>
-                    <ListViewItem Tag="efiedit">
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE8A5;" FontFamily="{StaticResource StayIconFontFamily}" FontSize="{StaticResource StayIconFontSize}" />
-                            <TextBlock Grid.Column="1" Text="编辑 EFI" />
-                        </Grid>
-                    </ListViewItem>
                     <ListViewItem Tag="ssdt">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -393,7 +386,7 @@
                                     <TextBlock Text="第 5 步 · 生成 EFI" FontWeight="SemiBold" />
                                     <TextBlock Text="选好输出目录，点「开始生成」。结果在 输出目录/EFI，config.plist 会先备份。日志里会打印实际使用的 OpenCore 版本与构建号。"
                                                TextWrapping="Wrap" />
-                            <TextBlock Text="看到卡 EB / EXITBS:START，点「修复已有 EFI（卡 EB）」可一键修正旧配置；工具内置 acidanthera 官方 OpenCore，无需联网下载。"
+                            <TextBlock Text="看到卡 EB / EXITBS:START，多为 NVRAM 残留或启动配置问题；工具内置 acidanthera 官方 OpenCore，无需联网下载。"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
                             </Border>
@@ -421,7 +414,7 @@
                     <Expander Header="常见问题：卡住 / 报错先查这里" HorizontalAlignment="Stretch">
                         <StackPanel Spacing="10" Margin="0,10,0,0">
                             <TextBlock Text="Q：开机卡 EB / EXITBS:START / Err(0xE)？" FontWeight="SemiBold" />
-                            <TextBlock Text="A：日志里的 Err(0xE) 多是警告，真正卡住的是 EXITBS:START（内核没启动）。新生成的 EFI 已统一修好 NVRAM 里残留的 secure-boot-model、DmgLoading=Signed、APFS JumpstartHotPlug、ConsoleGop，并去掉 -igfxvesa；旧 EFI 可在「生成 EFI」页点「修复已有 EFI（卡 EB）」补上这些项（自动备份）。做完要重新写 U 盘、开机按 F12 选对 U 盘。仍卡的话需按芯片组调 Booter quirks（SetupVirtualMap / DevirtualiseMmio 等）或补 AMD 内核补丁，请提供硬件型号和完整启动日志，不要盲目套用他人参数。"
+                            <TextBlock Text="A：日志里的 Err(0xE) 多是警告，真正卡住的是 EXITBS:START（内核没启动）。新生成的 EFI 已统一修好 NVRAM 里残留的 secure-boot-model、DmgLoading=Signed、APFS JumpstartHotPlug、ConsoleGop，并去掉 -igfxvesa；旧 EFI 需按上述各项手动修改 config.plist（改前先备份）。做完要重新写 U 盘、开机按 F12 选对 U 盘。仍卡的话需按芯片组调 Booter quirks（SetupVirtualMap / DevirtualiseMmio 等）或补 AMD 内核补丁，请提供硬件型号和完整启动日志，不要盲目套用他人参数。"
                                        TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock Text="Q：硬件检测卡在 [8;30;100t？" FontWeight="SemiBold" />
                             <TextBlock Text="A：那是引擎输出的 ANSI 控制码，工具已过滤；若仍看到，说明用了旧版引擎，请重新发布单文件。"
@@ -581,7 +574,6 @@
                             </StackPanel>
                             <TextBlock Text="已有 EFI 的辅助操作" Style="{StaticResource HintTextStyle}" />
                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                <Button x:Name="BtnEfiRepair" Content="修复已有 EFI（卡 EB）" Click="BtnEfiRepair_Click" />
                                 <Button x:Name="BtnEfiCheck" Content="健康自检" Click="BtnEfiCheck_Click" />
                                 <Button x:Name="BtnBackupEfi" Content="备份 EFI" Click="BtnBackupEfi_Click" />
                             </StackPanel>
@@ -756,196 +748,6 @@
 
 
                 <!-- 工具：编辑 EFI（OCAT 式两栏布局 + EFI 分区挂载 + 在线驱动） -->
-                <StackPanel x:Name="PageEfiEdit" Spacing="14" Visibility="Collapsed">
-                    <TextBlock Text="编辑 EFI" Style="{StaticResource PageTitleStyle}" />
-                    <TextBlock Text="挂载 EFI 分区，按分类编辑 config.plist，在线安装 kext，保存前自动备份。"
-                               Style="{StaticResource PageSubtitleStyle}" />
-
-                    <!-- 顶部工具栏：路径 + 分区挂载，压成两行 -->
-                    <Border Style="{StaticResource CompactCardStyle}">
-                        <StackPanel Spacing="10">
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox x:Name="EfiEditPathBox" Grid.Column="0"
-                                         PlaceholderText="EFI 根目录（内含 EFI/OC/config.plist）" />
-                                <Button Grid.Column="1" Content="用刚生成的" Click="BtnEfiEditUseGenerated_Click" />
-                                <Button Grid.Column="2" Content="浏览…" Click="BtnBrowseEfiEdit_Click" />
-                                <Button x:Name="BtnEfiEditLoad" Grid.Column="3" Content="加载配置"
-                                        Style="{StaticResource AccentButtonStyle}" Click="BtnEfiEditLoad_Click" />
-                            </Grid>
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ComboBox x:Name="EfiPartitionCombo" Grid.Column="0"
-                                          PlaceholderText="尚未扫描，点「扫描分区」"
-                                          DisplayMemberPath="DisplayText"
-                                          HorizontalAlignment="Stretch"
-                                          SelectionChanged="EfiPartitionCombo_SelectionChanged" />
-                                <Button Grid.Column="1" x:Name="BtnEfiScan" Content="扫描分区" Click="BtnEfiScan_Click" />
-                                <Button Grid.Column="2" x:Name="BtnEfiMount" Content="挂载并打开" Click="BtnEfiMount_Click"
-                                        Style="{StaticResource AccentButtonStyle}" IsEnabled="False" />
-                                <Button Grid.Column="3" x:Name="BtnEfiOpenFolder" Content="打开目录" Click="BtnEfiOpenFolder_Click"
-                                        IsEnabled="False" />
-                                <Button Grid.Column="4" x:Name="BtnEfiUnmount" Content="取消挂载" Click="BtnEfiUnmount_Click"
-                                        IsEnabled="False" />
-                            </Grid>
-                            <TextBlock x:Name="EfiMountInfo" Text="未扫描。" TextWrapping="Wrap"
-                                       FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- 主工作区：左分类导航 + 右编辑区（仿 OCAT） -->
-                    <Border Style="{StaticResource SectionCardStyle}" Padding="12">
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="190" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-
-                            <!-- 左栏：分类导航 -->
-                            <Grid Grid.Column="0">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                </Grid.RowDefinitions>
-                                <TextBlock Text="配置分类" Style="{StaticResource SectionTitleStyle}" Margin="0,0,0,8" />
-                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
-                                              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                              BorderThickness="1" CornerRadius="8" Padding="6" MaxHeight="520">
-                                    <StackPanel x:Name="OcCategoryBar" Orientation="Vertical" Spacing="2" />
-                                </ScrollViewer>
-                            </Grid>
-
-                            <!-- 右栏：编辑区 -->
-                            <Grid Grid.Column="1" RowSpacing="8">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-
-                                <Grid Grid.Row="0" ColumnSpacing="10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="OcCategoryHeader" Text=""
-                                               Style="{StaticResource SectionTitleStyle}" TextWrapping="Wrap"
-                                               VerticalAlignment="Center" />
-                                    <Button x:Name="BtnOcIntelPreset" Grid.Column="1" Content="套用 Intel 推荐"
-                                            FontSize="12" Padding="10,4,10,4" Click="BtnOcPreset_Click" Tag="intel" />
-                                    <Button x:Name="BtnOcAmdPreset" Grid.Column="2" Content="套用 AMD 推荐"
-                                            FontSize="12" Padding="10,4,10,4" Click="BtnOcPreset_Click" Tag="amd" />
-                                </Grid>
-
-                                <TextBox x:Name="OcTreeSearch" Grid.Row="1" PlaceholderText="搜索键名 / 路径"
-                                         TextChanged="OcTreeSearch_TextChanged" />
-
-                                <Grid x:Name="OcContentRoot" Grid.Row="2">
-                                    <!-- 在线驱动视图 -->
-                                    <StackPanel x:Name="OcKextPanel" Visibility="Visible" Spacing="10">
-                                        <TextBlock Text="勾选要安装/启用的驱动，点「下载并安装」。Lilu 等依赖会自动补装；NootRX 与 WhateverGreen 二选一（同时勾选保留 NootRX）。"
-                                                   FontSize="12" TextWrapping="Wrap"
-                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto">
-                                            <StackPanel x:Name="OcKextHost" Spacing="4" />
-                                        </ScrollViewer>
-                                        <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <Button x:Name="BtnKextApply" Content="下载并安装选中驱动"
-                                                    Style="{StaticResource AccentButtonStyle}" Click="BtnKextApply_Click" />
-                                            <TextBlock x:Name="OcKextStatus" Text="尚未加载驱动列表。" TextWrapping="Wrap"
-                                                       VerticalAlignment="Center" FontSize="12"
-                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        </StackPanel>
-                                    </StackPanel>
-                                    <!-- 分类表单视图 -->
-                                    <ScrollViewer x:Name="OcCategoryScroller" Height="520" Visibility="Collapsed"
-                                                  VerticalScrollBarVisibility="Auto"
-                                                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                  BorderThickness="1" CornerRadius="8">
-                                        <StackPanel x:Name="OcCategoryHost" Spacing="6" Margin="12" />
-                                    </ScrollViewer>
-                                    <!-- 原始树视图 -->
-                                    <StackPanel x:Name="OcRawTreePanel" Visibility="Collapsed" Spacing="8">
-                                        <TreeView x:Name="OcTreeView" Height="440"
-                                                  SelectionChanged="OcTreeView_SelectionChanged"
-                                                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                  BorderThickness="1" CornerRadius="8">
-                                            <TreeView.ItemTemplate>
-                                                <DataTemplate x:DataType="models:OcNode">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                                        <FontIcon Glyph="{x:Bind Glyph}" FontSize="13" />
-                                                        <TextBlock Text="{x:Bind Label}" FontSize="13" />
-                                                        <TextBlock Text="{x:Bind TypeTag}" FontSize="11"
-                                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                        <TextBlock Text="{x:Bind ValuePreview}" FontSize="11"
-                                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                                   MaxWidth="420" TextTrimming="CharacterEllipsis" />
-                                                    </StackPanel>
-                                                </DataTemplate>
-                                            </TreeView.ItemTemplate>
-                                        </TreeView>
-                                        <StackPanel x:Name="OcEditRow" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
-                                            <TextBlock x:Name="OcEditType" Text="string" VerticalAlignment="Center" FontSize="12"
-                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            <TextBox x:Name="OcEditValue" PlaceholderText="新值" Width="280" />
-                                            <ComboBox x:Name="OcEditBool" Visibility="Collapsed" SelectedIndex="0">
-                                                <ComboBoxItem Content="true" />
-                                                <ComboBoxItem Content="false" />
-                                            </ComboBox>
-                                            <Button x:Name="BtnOcApplyEdit" Content="暂存修改" Click="BtnOcApplyEdit_Click" />
-                                        </StackPanel>
-                                        <TextBlock x:Name="OcEditHint" Text="" FontSize="11" TextWrapping="Wrap"
-                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    </StackPanel>
-                                </Grid>
-
-                                <TextBlock x:Name="OcSelectedPath" Grid.Row="3" Text="点开分类，勾选或填写要改的项，再点「保存全部修改」。"
-                                           FontSize="12" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            </Grid>
-                        </Grid>
-                    </Border>
-
-                    <!-- 固定保存栏 -->
-                    <Border Style="{StaticResource CompactCardStyle}">
-                        <StackPanel Spacing="8">
-                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                <Button x:Name="BtnOcSave" Content="保存全部修改" Click="BtnOcSave_Click"
-                                        Style="{StaticResource AccentButtonStyle}" IsEnabled="False" />
-                                <Button x:Name="BtnOcDiscard" Content="丢弃暂存" Click="BtnOcDiscard_Click" IsEnabled="False" />
-                                <Button x:Name="BtnEfiEditReload" Content="重新加载" Click="BtnEfiEditLoad_Click" />
-                                <TextBlock x:Name="OcPendingCount" Text="暂存 0 项" VerticalAlignment="Center"
-                                           FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <ProgressRing x:Name="OcTreeRing" IsActive="False" Width="20" Height="20" />
-                            </StackPanel>
-                            <TextBlock x:Name="OcTreeStatus" Text="尚未加载配置。" TextWrapping="Wrap"
-                                       FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource CompactCardStyle}">
-                        <StackPanel Spacing="6">
-                            <TextBlock x:Name="EfiEditProgressText" Text="准备中…" FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <ProgressBar x:Name="EfiEditProgressBar" Minimum="0" Maximum="100"
-                                         Height="6" IsIndeterminate="True" Visibility="Collapsed" />
-                            <TextBlock x:Name="EfiEditLogText" Visibility="Collapsed" Text="" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
 
 
                 <!-- 工具：定制 SSDT（官方 AML + 内置 DSL 模板 + 本地 iasl 编译） -->

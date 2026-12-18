@@ -79,14 +79,21 @@ def adapt_report(path):
                     convert(v)
         convert(data)
 
-        monitors = data.get("Monitor")
-        if isinstance(monitors, dict):
-            for name, info in monitors.items():
-                if not isinstance(info, dict):
-                    continue
-                info.setdefault("Resolution", "0x0")
-                info.setdefault("Connector Type", "")
-                info.setdefault("Connected GPU", "")
+        # 第三方/手工报告常缺这些段；下游多处 get(段).get(字段) 直接链式取值，
+        # 缺段会崩 NoneType。这里在报告入口统一补空 dict，消除同类隐患。
+        for section in ("CPU", "Motherboard", "BIOS", "GPU", "Sound", "Network",
+                        "Bluetooth", "Monitor", "Input", "USB Controllers", "Camera",
+                        "Storage Controllers", "SD Controller", "Biometric"):
+            if not isinstance(data.get(section), dict):
+                data[section] = {}
+
+        monitors = data["Monitor"]
+        for name, info in monitors.items():
+            if not isinstance(info, dict):
+                continue
+            info.setdefault("Resolution", "0x0")
+            info.setdefault("Connector Type", "")
+            info.setdefault("Connected GPU", "")
 
         fd, tmp = tempfile.mkstemp(prefix="stay-report-stay_engine-", suffix=".json")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:

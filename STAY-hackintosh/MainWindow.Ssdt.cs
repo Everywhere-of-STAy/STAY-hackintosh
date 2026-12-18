@@ -104,6 +104,8 @@ public sealed partial class MainWindow
         SsdtRing.IsActive = true;
         BtnSsdtApply.IsEnabled = false;
         SsdtLogText.Text = "";
+        UnlockProgress(SsdtProgressBar);
+        bool ok = false;
         try
         {
             SsdtLog(LocalizationService.L("注入 SSDT 到 EFI…"));
@@ -122,6 +124,7 @@ public sealed partial class MainWindow
             if (skipped.ValueKind == JsonValueKind.Array && skipped.GetArrayLength() > 0)
                 SsdtLog(LocalizationService.L("跳过：") + string.Join("、", skipped.EnumerateArray().Select(x => x.GetString())));
             SsdtLog(LocalizationService.L("原 config 已备份为 config.plist.pre-ssdt。把 EFI 重新写进 U 盘后再测试。"));
+            ok = true;
         }
         catch (Exception ex)
         {
@@ -129,6 +132,7 @@ public sealed partial class MainWindow
         }
         finally
         {
+            FinishProgress(SsdtProgressBar, SsdtProgressText, ok);
             SsdtRing.IsActive = false;
             BtnSsdtApply.IsEnabled = true;
         }
@@ -139,6 +143,8 @@ public sealed partial class MainWindow
         var dir = SsdtAcpiOutBox.Text?.Trim();
         if (string.IsNullOrWhiteSpace(dir)) { SsdtLog(LocalizationService.L("请先填写 ACPI 输出目录。")); return; }
         SsdtRing.IsActive = true;
+        UnlockProgress(SsdtProgressBar);
+        bool ok = false;
         try
         {
             SsdtLog(LocalizationService.L("提取本机 ACPI 表（请用原生 UEFI Windows 启动）…"));
@@ -149,12 +155,17 @@ public sealed partial class MainWindow
             if (tables.ValueKind == JsonValueKind.Array)
                 SsdtLog(LocalizationService.L("提取到表：") + string.Join("、", tables.EnumerateArray().Select(x => x.GetString())));
             if (root.TryGetProperty("note", out var note)) SsdtLog(note.GetString() ?? "");
+            ok = true;
         }
         catch (Exception ex)
         {
             SsdtLog(LocalizationService.L("提取失败：") + ex.Message);
         }
-        finally { SsdtRing.IsActive = false; }
+        finally
+        {
+            FinishProgress(SsdtProgressBar, SsdtProgressText, ok);
+            SsdtRing.IsActive = false;
+        }
     }
 
     private async void BtnSsdtCompile_Click(object sender, RoutedEventArgs e)
@@ -167,6 +178,8 @@ public sealed partial class MainWindow
             return;
         }
         SsdtRing.IsActive = true;
+        UnlockProgress(SsdtProgressBar);
+        bool ok = false;
         try
         {
             SsdtLog(LocalizationService.L("编译 DSL…"));
@@ -196,11 +209,16 @@ public sealed partial class MainWindow
             }
             if (root.TryGetProperty("log", out var log) && log.ValueKind == JsonValueKind.String)
                 SsdtLog(log.GetString() ?? "");
+            ok = true;
         }
         catch (Exception ex)
         {
             SsdtLog(LocalizationService.L("编译失败：") + ex.Message);
         }
-        finally { SsdtRing.IsActive = false; }
+        finally
+        {
+            FinishProgress(SsdtProgressBar, SsdtProgressText, ok);
+            SsdtRing.IsActive = false;
+        }
     }
 }

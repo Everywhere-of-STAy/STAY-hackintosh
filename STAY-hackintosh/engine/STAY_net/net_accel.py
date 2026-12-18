@@ -530,3 +530,444 @@ def install():
     # 新 EFI 引擎直接调用 _accelerated_urlopen / _github_api，
     # 不再给任何第三方脚本打运行时补丁。
     _installed = True
+
+
+# ---------------------------------------------------------------------------
+# 统一下载引擎：所有引擎/工具的文件下载都走这里。
+# 节点选择、坏节点统计、快节点复用、分片、续传、校验、反爬识别只此一份。
+# ---------------------------------------------------------------------------
+
+class HtmlResponse(IOError):
+    """加速节点用反爬网页冒充下载内容；调用方应把它标记为坏节点。"""
+
+
+def _noop(message):
+    pass
+
+
+def _sha256_file(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _disk_free_mb(path):
+    import shutil
+    try:
+        return shutil.disk_usage(path or ".").free // (1024 * 1024)
+    except Exception:
+        return None
+
+
+def _mark_bad(candidate):
+    if candidate:
+        with _lock:
+            _bad_nodes.add(_node_prefix(candidate))
+
+
+def fetch_bytes(url, timeout=12, download=False, headers=None):
+    """读取 URL 返回 bytes；所有 Python 引擎取网络内容都走这里。"""
+    request_headers = {"User-Agent": "STAY-hackintosh/1.0", "Accept-Encoding": "identity"}
+    if headers:
+        request_headers.update(headers)
+    request = urllib.request.Request(url, headers=request_headers)
+    with _accelerated_urlopen(request, timeout=timeout) as response:
+        content_type = ""
+        if getattr(response, "headers", None) is not None:
+            content_type = response.headers.get("Content-Type", "") or ""
+        if "text/html" in content_type.lower():
+            raise HtmlResponse("节点返回了网页，不是目标内容")
+        return response.read()
+
+
+def fetch_text(url, timeout=12, headers=None):
+    data = fetch_bytes(url, timeout=timeout, headers=headers)
+    return data.decode("utf-8", "replace")
+
+
+def download_file(url, destination, sha256=None, log=None, progress=None,
+                  timeout=45, parallel=True):
+    """多节点 + 并行分片 + 断点续传 + SHA-256 校验；成功返回 True。
+
+    log(msg) 用于把进度接进上层界面，progress(received,total) 供 CLI/界面显示百分比。
+    """
+    import collections
+    import concurrent.futures
+    import hashlib
+    import http.client
+    import shutil
+    import time
+    import urllib.parse
+
+    emit = log or (lambda _m: None)
+    part = destination + ".part"
+    os.makedirs(os.path.dirname(os.path.abspath(destination)), exist_ok=True)
+
+    free = _disk_free_mb(os.path.dirname(os.path.abspath(destination)))
+    if free is not None and free < 64:
+        emit("[磁盘空间不足] 下载 {} 前仅剩 {} MB".format(
+            os.path.basename(destination), free))
+        return False
+
+    candidates = _candidates(url, True)
+    emit("  [加速] {} 个候选下载通道".format(len(candidates)))
+
+    def _host(item):
+        try:
+            return urllib.parse.urlsplit(item).hostname or "节点"
+        except Exception:
+            return "节点"
+
+    def _read_response(response, handle, start, limit=None, deadline=None):
+        """读响应到 handle；返回写入后的总字节数。"""
+        status = getattr(response, "status", None) or response.getcode()
+        if status not in (200, 206):
+            raise IOError("节点返回 HTTP {}".format(status))
+        content_type = ""
+        if getattr(response, "headers", None) is not None:
+            content_type = response.headers.get("Content-Type", "") or ""
+        if "text/html" in content_type.lower():
+            raise HtmlResponse("节点返回了反爬网页")
+        resume = bool(start) and status == 206
+        written = start if resume else 0
+        length = response.headers.get("Content-Length") if getattr(response, "headers", None) else None
+        expected = None
+        if length and str(length).isdigit():
+            expected = written + int(length) if resume else int(length)
+        if limit is not None:
+            expected = start + limit
+        if deadline is None:
+            deadline = time.monotonic() + 300
+        last_log = 0.0
+        while True:
+            if time.monotonic() > deadline:
+                raise IOError("单个下载源超过 5 分钟")
+            want = 1 << 16
+            if expected is not None and written >= expected:
+                break
+            if expected is not None:
+                want = min(want, expected - written)
+            try:
+                chunk = response.read(want)
+            except http.client.IncompleteRead as exc:
+                handle.write(exc.partial)
+                written += len(exc.partial)
+                handle.flush()
+                raise IOError("连接中断，只收到 {} / {} 字节".format(
+                    written, expected if expected is not None else "?"))
+            if not chunk:
+                break
+            handle.write(chunk)
+            written += len(chunk)
+            if progress:
+                progress(written, expected)
+            now = time.monotonic()
+            if now - last_log >= 20:
+                last_log = now
+                emit("  [下载中] {:.1f}/{:.1f} MB".format(
+                    written / (1024 * 1024),
+                    (expected or written) / (1024 * 1024)))
+        if expected is not None and written != expected:
+            raise IOError("文件不完整，只收到 {} / {} 字节".format(written, expected))
+        return written
+
+    def fetch_into(candidate, start=0):
+        headers = {"User-Agent": "STAY-hackintosh", "Accept-Encoding": "identity"}
+        if start:
+            headers["Range"] = "bytes={}-".format(start)
+        request = urllib.request.Request(candidate, headers=headers)
+        response = _ORIGINAL_URLOPEN(request, timeout=timeout)
+        try:
+            with open(part, "ab" if start else "wb") as handle:
+                return _read_response(response, handle, start)
+        finally:
+            try:
+                response.close()
+            except Exception:
+                pass
+
+    def probe_size(candidate):
+        try:
+            request = urllib.request.Request(candidate, headers={
+                "User-Agent": "STAY-hackintosh",
+                "Accept-Encoding": "identity",
+                "Range": "bytes=0-0",
+            })
+            response = _ORIGINAL_URLOPEN(request, timeout=6)
+        except Exception:
+            return 0
+        try:
+            if response.getcode() != 206:
+                return 0
+            if "text/html" in (response.headers.get("Content-Type") or "").lower():
+                return 0
+            match = re.search(r"bytes\s+0-0/(\d+)", response.headers.get("Content-Range") or "")
+            return int(match.group(1)) if match else 0
+        except Exception:
+            return 0
+        finally:
+            try:
+                response.close()
+            except Exception:
+                pass
+
+    def parallel_fetch(range_nodes, total):
+        """多节点分片；成功返回 True，失败清理分片后回退串行。"""
+        import queue
+        import threading
+
+        unique, seen = [], set()
+        for item in range_nodes:
+            prefix = _node_prefix(item)
+            if prefix in seen:
+                continue
+            seen.add(prefix)
+            unique.append(item)
+        workers = min(len(unique), 4)
+        count = min(8, max(2, total // (1024 * 1024)))
+        if workers < 2 or count < 2:
+            return False
+        chunk_paths = []
+        chunks = queue.Queue()
+        block = total // count
+        for index in range(count):
+            start = index * block
+            end = total - 1 if index == count - 1 else (index + 1) * block - 1
+            path = "{}.chunk{}".format(part, index)
+            chunk_paths.append(path)
+            chunks.put((index, start, end, path, 0))
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        emit("  [加速] 并行 {} 节点分片下载 {:.1f} MB（{} 片）".format(
+            workers, total / (1024 * 1024), count))
+
+        results = [{} for _ in range(count)]
+        stop = threading.Event()
+
+        def worker(candidate):
+            while not stop.is_set():
+                try:
+                    index, start, end, path, attempt = chunks.get_nowait()
+                except queue.Empty:
+                    return
+                try:
+                    request = urllib.request.Request(candidate, headers={
+                        "User-Agent": "STAY-hackintosh",
+                        "Accept-Encoding": "identity",
+                        "Range": "bytes={}-{}".format(start, end),
+                    })
+                    response = _ORIGINAL_URLOPEN(request, timeout=timeout)
+                    try:
+                        if response.getcode() != 206:
+                            raise IOError("节点不支持分片下载")
+                        with open(path, "wb") as handle:
+                            results[index]["written"] = _read_response(
+                                response, handle, start, end - start + 1,
+                                time.monotonic() + 300)
+                    finally:
+                        try:
+                            response.close()
+                        except Exception:
+                            pass
+                    if progress:
+                        done = 0
+                        for p in chunk_paths:
+                            try:
+                                done += os.path.getsize(p)
+                            except OSError:
+                                pass
+                        progress(done, total)
+                except Exception as exc:
+                    results[index]["error"] = exc
+                    if isinstance(exc, HtmlResponse):
+                        _mark_bad(candidate)
+                    elif getattr(exc, "errno", None) == 28:
+                        stop.set()
+                    emit("  [分片中断] {}：{}".format(_host(candidate), exc))
+                    if attempt < 2 and not stop.is_set():
+                        results[index].pop("error", None)
+                        chunks.put((index, start, end, path, attempt + 1))
+                finally:
+                    chunks.task_done()
+
+        threads = [threading.Thread(target=worker, args=(unique[i % len(unique)],), daemon=True)
+                   for i in range(workers)]
+        for thread in threads:
+            thread.start()
+        deadline = time.monotonic() + 330
+        try:
+            while True:
+                if stop.is_set():
+                    raise IOError("磁盘空间不足或分片失败")
+                if all(not t.is_alive() for t in threads):
+                    break
+                if time.monotonic() > deadline:
+                    raise IOError("并行下载超过总时限")
+                for t in threads:
+                    if t.is_alive():
+                        t.join(timeout=20)
+                done = 0
+                for p in chunk_paths:
+                    try:
+                        done += os.path.getsize(p)
+                    except OSError:
+                        pass
+                emit("  [下载中] 并行 {} 节点 {:.1f}/{:.1f} MB".format(
+                    workers, done / (1024 * 1024), total / (1024 * 1024)))
+            for t in threads:
+                t.join()
+            for result in results:
+                if result.get("error"):
+                    raise result["error"]
+            actual = 0
+            for p in chunk_paths:
+                actual += os.path.getsize(p)
+            if actual != total:
+                raise IOError("分片合计 {} 字节，期望 {} 字节".format(actual, total))
+            digest = hashlib.sha256()
+            for p in chunk_paths:
+                with open(p, "rb") as handle:
+                    for block_data in iter(lambda: handle.read(1 << 20), b""):
+                        digest.update(block_data)
+            if sha256 and digest.hexdigest().lower() != str(sha256).lower():
+                raise IOError("并行下载 SHA-256 不符")
+            with open(part, "wb") as output:
+                for p in chunk_paths:
+                    with open(p, "rb") as handle:
+                        shutil.copyfileobj(handle, output, 1 << 20)
+            os.replace(part, destination)
+            emit("  [下载完成] {}（{} 字节，并行 {} 节点）".format(
+                os.path.basename(destination), os.path.getsize(destination), workers))
+            return True
+        except Exception as exc:
+            emit("  [并行下载回退] {}".format(exc))
+            return False
+        finally:
+            for p in chunk_paths:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+
+    last_error = None
+    if parallel and len(candidates) > 1:
+        probed = candidates[:8]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            sizes = list(pool.map(probe_size, probed))
+        usable = [(c, s) for c, s in zip(probed, sizes) if s >= 2 * 1024 * 1024]
+        if usable:
+            total = collections.Counter(s for _, s in usable).most_common(1)[0][0]
+            range_nodes = [c for c, s in usable if s == total]
+            if len(range_nodes) > 2 and url in range_nodes:
+                range_nodes.remove(url)
+            if parallel_fetch(range_nodes, total):
+                return True
+
+    for _round in range(3):
+        for candidate in candidates:
+            start = os.path.getsize(part) if os.path.isfile(part) else 0
+            try:
+                fetch_into(candidate, start)
+            except Exception as exc:
+                last_error = exc
+                if getattr(exc, "errno", None) == 28:
+                    emit("  [磁盘空间不足] 写入时磁盘已满，停止换源重试。")
+                    try:
+                        os.remove(part)
+                    except OSError:
+                        pass
+                    return False
+                if isinstance(exc, HtmlResponse):
+                    _mark_bad(candidate)
+                emit("  [下载中断] {}：{}".format(_host(candidate), exc))
+                continue
+            _mark_working(url, candidate)
+            got = hashlib.sha256()
+            with open(part, "rb") as handle:
+                for block_data in iter(lambda: handle.read(1 << 20), b""):
+                    got.update(block_data)
+            if sha256 and got.hexdigest().lower() != str(sha256).lower():
+                emit("  [校验失败] {} SHA-256 不符，换源重下。".format(
+                    os.path.basename(destination)))
+                last_error = IOError("SHA-256 不符")
+                try:
+                    os.remove(part)
+                except OSError:
+                    pass
+                continue
+            os.replace(part, destination)
+            emit("  [下载完成] {}（{} 字节）".format(
+                os.path.basename(destination), os.path.getsize(destination)))
+            return True
+        if os.path.isfile(part):
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+    emit("  [下载失败] {}：{}".format(os.path.basename(destination), last_error))
+    return False
+
+
+# ---------------------------------------------------------------------------
+# CLI：C# 界面通过这一个入口复用同一套加速逻辑，不再自带镜像表。
+# ---------------------------------------------------------------------------
+
+def main(argv=None):
+    import argparse
+    import json
+    import sys
+
+    parser = argparse.ArgumentParser(description="STAY unified network engine")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("candidates")
+    p.add_argument("url")
+    p.add_argument("--download", action="store_true")
+
+    p = sub.add_parser("text")
+    p.add_argument("url")
+    p.add_argument("--out", default="")
+    p.add_argument("--timeout", type=int, default=15)
+
+    p = sub.add_parser("download")
+    p.add_argument("url")
+    p.add_argument("destination")
+    p.add_argument("--sha256", default="")
+    p.add_argument("--timeout", type=int, default=45)
+
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "candidates":
+            result = _candidates(args.url, args.download)
+            sys.stdout.write(json.dumps(result, ensure_ascii=False))
+            return 0
+        if args.command == "text":
+            data = fetch_bytes(args.url, timeout=args.timeout)
+            if args.out:
+                with open(args.out, "wb") as handle:
+                    handle.write(data)
+                print("RESULT|ok", flush=True)
+            else:
+                sys.stdout.buffer.write(data)
+            return 0
+        emit = lambda message: print(message, file=sys.stderr, flush=True)  # noqa: E731
+        received = [0]
+        def progress(done, total):
+            received[0] = done
+            print("PROGRESS|{}|{}".format(done, total or 0), flush=True)
+        ok = download_file(args.url, args.destination, args.sha256 or None,
+                           log=emit, progress=progress, timeout=args.timeout)
+        print("RESULT|ok" if ok else "RESULT|fail", flush=True)
+        return 0 if ok else 1
+    except Exception as exc:  # noqa: BLE001 - CLI 边界只输出结构化结果
+        print("RESULT|fail|{}: {}".format(type(exc).__name__, exc), flush=True)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

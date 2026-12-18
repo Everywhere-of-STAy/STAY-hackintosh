@@ -4,7 +4,7 @@
 用法：python tools/make_embedded.py
 
 输入：
-  engine/                     引擎代码（STAY_efi / STAY_collect / STAY_upstream ...）
+  engine/                     引擎代码（STAY_efi / STAY_collect / Scripts ...）
   Resources/PythonRuntime.zip 已存在的离线 Python 运行时（本脚本只校验，不重打）
 
 输出：
@@ -87,7 +87,7 @@ def main():
         if rel.startswith("STAY_usbboot/stayboot/") and name not in stayboot_keep:
             return True
         # Windows 内置 Python 不需要 Linux ELF 版 macserial
-        if rel == "STAY_upstream/STAY_core/Scripts/macserial":
+        if rel == "Scripts/macserial":
             return True
         return False
 

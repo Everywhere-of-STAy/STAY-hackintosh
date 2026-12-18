@@ -18,7 +18,7 @@
     <LangVersion>latest</LangVersion>
     <!-- 单文件发布需要 EnableMsixTooling=true，用于把 resources.pri 内嵌进 exe -->
     <EnableMsixTooling>true</EnableMsixTooling>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Company>STAY-hackintosh</Company>
     <Product>STAY-hackintosh</Product>
     <!-- 使用自定义 Program.Main（见 Program.cs），禁用 XAML 生成的默认入口 -->

@@ -1,6 +1,7 @@
 using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using StayHackintosh.Services;
 
 namespace StayHackintosh;
 
@@ -16,6 +17,45 @@ public sealed partial class MainWindow
         public string Text = "正在准备…";
         public double Percent = -1;   // -1 = 忙碌（不确定进度）
         public bool Locked;           // 终态锁定后，普通日志不再改动展示
+    }
+
+    /// <summary>
+    /// 任务收尾时强制把进度条推到终态。引擎输出里不一定有「完成/成功/失败」关键词
+    /// （被取消、崩溃、静默退出、措辞变化时都会缺失），只靠 AppendProgress 识别日志，
+    /// 进度条就会永远冻在最后一个中间百分比。所有用进度条的任务请在 finally 调用本方法。
+    /// success=null 表示取消/中性：不写"失败"，直接归零收起，避免误导。
+    /// </summary>
+    /// <summary>开始新任务前解除终态锁定（C# 版本不支持 null 条件赋值，用显式判断）。</summary>
+    private static void UnlockProgress(ProgressBar bar)
+    {
+        if (bar?.Tag is Phase phase) phase.Locked = false;
+    }
+
+    private void FinishProgress(ProgressBar bar, TextBlock status, bool? success, string? message = null)
+    {
+        if (bar == null || status == null) return;
+        var phase = bar.Tag as Phase;
+        // 没有活跃任务（进度条从未启动）就不画蛇添足。
+        if (phase == null) return;
+        phase.Locked = true;
+        if (success == true)
+        {
+            phase.Percent = 100;
+            phase.Text = message ?? LocalizationService.L("完成");
+        }
+        else if (success == false)
+        {
+            phase.Percent = 0;
+            phase.Text = message ?? LocalizationService.L("失败");
+        }
+        else
+        {
+            phase.Percent = 0;
+            phase.Text = message ?? LocalizationService.L("已取消");
+        }
+        status.Text = phase.Text;
+        bar.IsIndeterminate = false;
+        bar.Value = phase.Percent;
     }
 
     private void AppendProgress(ProgressBar bar, TextBlock status, TextBlock hiddenLog, string line)

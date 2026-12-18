@@ -152,8 +152,18 @@ public sealed partial class MainWindow
         {
             await EngineRunner.ApplyThemeAsync(package, efi, log);
             ThemeStatusText.Text = LocalizationService.L("主题已应用（原 Resources 与 config.plist 已备份）。");
+            FinishProgress(ThemeProgressBar, ThemeProgressText, true);
         }
-        catch (Exception ex) { ThemeStatusText.Text = LocalizationService.L("失败：") + ex.Message; }
+        catch (OperationCanceledException)
+        {
+            ThemeStatusText.Text = LocalizationService.L("已取消。");
+            FinishProgress(ThemeProgressBar, ThemeProgressText, null);
+        }
+        catch (Exception ex)
+        {
+            ThemeStatusText.Text = LocalizationService.L("失败：") + ex.Message;
+            FinishProgress(ThemeProgressBar, ThemeProgressText, false);
+        }
     }
 
     private async void BtnApplyTheme_Click(object sender, RoutedEventArgs e)
@@ -614,7 +624,17 @@ public sealed partial class MainWindow
                 AppendProgress(ThemeProgressBar, ThemeProgressText, ThemeLogText, s));
             await EngineRunner.ApplyThemeAsync(zip, efi, log);
             RepoStatusText.Text = LocalizationService.L("主题已应用到 EFI（原 Resources 与 config.plist 已备份）。");
+            FinishProgress(ThemeProgressBar, ThemeProgressText, true);
         }
-        catch (Exception ex) { RepoStatusText.Text = LocalizationService.L("应用失败：") + ex.Message; }
+        catch (OperationCanceledException)
+        {
+            RepoStatusText.Text = LocalizationService.L("已取消。");
+            FinishProgress(ThemeProgressBar, ThemeProgressText, null);
+        }
+        catch (Exception ex)
+        {
+            RepoStatusText.Text = LocalizationService.L("应用失败：") + ex.Message;
+            FinishProgress(ThemeProgressBar, ThemeProgressText, false);
+        }
     }
 }

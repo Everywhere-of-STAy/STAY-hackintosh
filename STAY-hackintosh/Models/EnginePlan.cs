@@ -133,7 +133,9 @@ public sealed class EnginePlan
         : "不需要";
 
     [JsonIgnore]
-    public bool HasBlockingDevice => Devices.Any(d => d.Unsupported);
+    // 已禁用的设备不再参与安装，不能因为它"不支持"就把整台机器判成不可安装。
+    // 截图里 MuMu 虚拟显卡 / RX 9060 XT 都已 [已禁用]，却仍顶着红色"存在不受支持的设备"。
+    public bool HasBlockingDevice => Devices.Any(d => d.Enabled && d.Unsupported);
 
     [JsonIgnore]
     public string Summary => Devices.Count == 0

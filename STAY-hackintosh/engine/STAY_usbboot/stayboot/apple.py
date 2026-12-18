@@ -17,7 +17,6 @@ get_session returns Ellipsis if Apple's first Set-Cookie isn't session=. Here er
 """
 import hashlib
 import http.client
-import json
 import os
 import random
 import re
@@ -615,7 +614,6 @@ def download(info, usb_root, progress=None):
     # and it trusted the 206 header - so it burned 20 empty connections at 0% while X-Responding-Server never
     # changed. Now test-read a byte PAST the cached prefix on every candidate edge first and only use nodes that
     # really deliver. Every chunk is still checked against Apple's signed chunklist.
-    cdn_host = urlparse(info["image_url"]).hostname
     probe_off = min(PROBE_OFFSET, max(0, total - 4096))
     good, nodes = _pick_nodes(info, probe_off)
     if good:

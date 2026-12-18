@@ -19,9 +19,9 @@
   },
   "RealtekRTL8111": {
     "product_name": "RealtekRTL8111",
-    "id": 130015132,
-    "url": "https://github.com/Mieze/RTL8111_driver_for_OS_X/releases/download/2.4.2/RealtekRTL8111-V2.4.2.zip",
-    "sha256": null
+    "id": 332518014,
+    "url": "https://github.com/Mieze/RTL8111_driver_for_OS_X/releases/download/v3.0.0/RealtekRTL8111-V3.0.0.zip",
+    "sha256": "a0f2e64ac3c76e2d416ff88f35a197ce229e74ea78e968631a736a43b4d8231c"
   },
   "RestrictEvents": {
     "product_name": "RestrictEvents",
@@ -34,12 +34,6 @@
     "id": 840950104,
     "url": "https://github.com/laobamac/SimpleHDA/releases/download/v1.0.3/SimpleHDA-Tahoe-v1.0.3-RELEASE.zip",
     "sha256": "b7876d9dc18da056d9dd9467fc4a2efc6bc8b64daeccf6a023770096c0a8dc3e"
-  },
-  "USBToolBox": {
-    "product_name": "USBToolBox",
-    "id": 263664926,
-    "url": "https://github.com/USBToolBox/kext/releases/download/1.2.0/USBToolBox-1.2.0-RELEASE.zip",
-    "sha256": "c315a3a5acfd496dd97d0d19b4fbd1d487103d2fd541c5651583d4c9cebcfe07"
   },
   "VirtualSMC": {
     "product_name": "VirtualSMC",

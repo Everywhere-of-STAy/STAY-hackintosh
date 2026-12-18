@@ -80,6 +80,9 @@ function Get-GpuCodename([string]$name) {
     if ($name -match 'Radeon\s*RX\s*9\d{3}|9070|9060|RDNA4') { return 'RDNA4' }
     if ($name -match 'Radeon\s*78\dM|76\dM|74\dM|RDNA3|Phoenix') { return 'RDNA3' }
     if ($name -match 'Radeon\s*RX\s*6\d{3}|RDNA2') { return 'RDNA2' }
+    # Radeon VII（俗称"镭7"）= Vega 20 / 1002:66A0，Apple 原生免驱。
+    # 必须给出 codename，否则判定层只按空 codename 处理会把它误判为不支持。
+    if ($name -match 'Radeon\s*VII|Vega\s*20') { return 'Vega 20' }
     if ($name -match 'Radeon\s*RX\s*5\d{3}|RDNA') { return 'RDNA' }
     if ($name -match 'Polaris|RX\s*[45]\d{2}') { return 'Polaris' }
     if ($name -match 'Lisuan|7G100') { return 'Lisuan' }
@@ -107,6 +110,19 @@ if ($cpu) {
 
     $cpuInfo['Manufacturer'] = $manufacturer
     $cpuInfo['Processor Name'] = $name
+    # Architecture: x86 macOS 只能在 x86_64 上安装。ARM64（骁龙 SQ1/Snapdragon、
+    # Windows on ARM）必须标记出来，否则下面会误给它填 x86 的 SSE4 字符串，
+    # 让高通机器被错判成"可安装 macOS 26"。
+    $archCode = $null
+    try { $archCode = [int]$cpu.Architecture } catch {}
+    $envArch = [string]$env:PROCESSOR_ARCHITECTURE
+    if ($archCode -eq 12 -or $archCode -eq 5 -or $envArch -match 'ARM') {
+        $cpuInfo['Architecture'] = 'ARM'
+    } elseif ($archCode -eq 9 -or $envArch -match 'AMD64|x86') {
+        $cpuInfo['Architecture'] = 'x86_64'
+    } else {
+        $cpuInfo['Architecture'] = 'Unknown'
+    }
     $cpuInfo['Codename'] = Get-CpuCodename $name
     $cpuInfo['Core Count'] = ('{0:D2}' -f [int]$cpu.NumberOfCores)
     $cpuInfo['CPU Count'] = ('{0:D2}' -f $allCpu.Count)
@@ -116,7 +132,10 @@ if ($cpu) {
     $gen = 0
     if ($name -match '\bi[3579]-(1[0-4]|[2-9])\d{3}') { $gen = [int]$Matches[1] }
     elseif ($name -match 'Core Ultra') { $gen = 14 }
-    if ($gen -ge 3 -or $manufacturer -eq 'AMD') {
+    # ARM 芯片没有 x86 SSE 指令集；给它填 SSE4 会让兼容性判定误放行。
+    if ($cpuInfo['Architecture'] -eq 'ARM') {
+        $cpuInfo['SIMD Features'] = ''
+    } elseif ($gen -ge 3 -or $manufacturer -eq 'AMD') {
         $cpuInfo['SIMD Features'] = 'SSE, SSE2, SSE3, SSSE3, SSE4.1, SSE4.2, AVX, AVX2'
     } else {
         $cpuInfo['SIMD Features'] = 'SSE, SSE2, SSE3, SSSE3, SSE4.1, SSE4.2'
@@ -257,6 +276,33 @@ foreach ($d in @($sysDevices | Where-Object { $_.PNPClass -eq 'HIDClass' })) {
     $inputDevices[$name] = $b
 }
 $result['Input'] = $inputDevices
+
+# Built-in camera (Image / Camera class) and fingerprint (Biometric class).
+# 1401 collects a "biometric" section; macOS has no working fingerprint driver
+# on Hackintosh, but identifying these helps the compatibility notice and keeps
+# the report complete. Only real hardware devices with a VEN/DEV id are kept.
+$cameras = [ordered]@{}
+foreach ($d in @($sysDevices | Where-Object {
+    $_.PNPClass -in @('Image', 'Camera') -or $_.Name -match 'Webcam|Integrated Camera|USB Camera|Camera'
+})) {
+    $name = [string]$d.Name
+    if (-not $name -or $name -match 'Virtual|Microsoft|Screen capture') { continue }
+    $b = New-DeviceBlob $d
+    if (-not $b['Device ID']) { continue }
+    $cameras[$name] = $b
+}
+$result['Camera'] = $cameras
+
+$biometric = [ordered]@{}
+foreach ($d in @($sysDevices | Where-Object {
+    $_.PNPClass -eq 'Biometric' -or $_.Name -match 'Fingerprint|Touch ID|Biometric'
+})) {
+    $name = [string]$d.Name
+    if (-not $name) { continue }
+    $b = New-DeviceBlob $d
+    $biometric[$name] = $b
+}
+$result['Biometric'] = $biometric
 
 $monitor = [ordered]@{}
 foreach ($d in @(Get-Cim Win32_DesktopMonitor)) {

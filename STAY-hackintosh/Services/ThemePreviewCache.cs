@@ -138,38 +138,11 @@ public static class ThemePreviewCache
         }
     }
 
-    /// <summary>候选源：jsDelivr → 按实测速度排序的加速节点 → 直连兜底。</summary>
-    public static List<string> BuildCandidates(string url)
-    {
-        var list = new List<string>();
-
-        var jsdelivr = ToJsDelivr(url);
-        if (jsdelivr != null) list.Add(jsdelivr);
-
-        foreach (var prefix in HttpDownloader.DefaultMirrors)
-        {
-            var candidate = prefix.TrimEnd('/') + "/" + url;
-            if (!list.Contains(candidate, StringComparer.OrdinalIgnoreCase)) list.Add(candidate);
-        }
-
-        if (!list.Contains(url, StringComparer.OrdinalIgnoreCase)) list.Add(url);
-        return list;
-    }
-
-    /// <summary>raw.githubusercontent.com 的地址换算成 jsDelivr 的等价地址。</summary>
-    private static string? ToJsDelivr(string url)
-    {
-        const string raw = "https://raw.githubusercontent.com/";
-        if (!url.StartsWith(raw, StringComparison.OrdinalIgnoreCase)) return null;
-        var parts = url[raw.Length..].Split('/', 3);
-        if (parts.Length < 3) return null;
-        var (owner, repo, path) = (parts[0], parts[1], parts[2]);
-        var slash = path.IndexOf('/');
-        if (slash <= 0) return null;
-        var reference = path[..slash];
-        var file = path[(slash + 1)..];
-        return $"https://cdn.jsdelivr.net/gh/{owner}/{repo}@{reference}/{file}";
-    }
+    /// <summary>
+    /// 候选源完全由统一网络引擎给出。这里只保留图片头校验：
+    /// 加速节点可能把反爬网页当成 .png 返回，必须识别出来换下一个源。
+    /// </summary>
+    public static List<string> BuildCandidates(string url) => HttpDownloader.BuildCandidates(url);
 
     private static async Task<string?> DownloadAsync(string url, string dest)
     {

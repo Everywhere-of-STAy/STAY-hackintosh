@@ -53,7 +53,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 if ENGINE_ROOT not in sys.path:
     sys.path.insert(0, ENGINE_ROOT)
-CORE_DIR = os.path.join(ENGINE_ROOT, "STAY_upstream", "STAY_core")
+CORE_DIR = ENGINE_ROOT
 CORE_MAIN = os.path.join(CORE_DIR, "STAY_core.py")
 
 # NullMoth NVIDIA 支持已整合进引擎的 Scripts/extra_drivers/nvidia.py：Turing 及更新的 RTX 卡在
@@ -455,214 +455,6 @@ def _stay_normalize_report(report):
     return report
 
 
-def tahoe_boot_hardening(cfg, macos_version, detected, log, change):
-    """Tahoe 26 卡 EB（OS.dmg.root_hash Err(0xE) / EXITBS:START）的安全加固。
-
-    官方 Kernel Issues 与社区实测对 Tahoe 的两条已知修复：
-      1) DmgLoading=Signed —— 必须配合 SecureBootModel=Disabled 才不会去校验恢复镜像 root_hash；
-      2) AMD 平台在 Tahoe 上 WhateverGreen 的 AMD connector patching 会 panic，安装期应移除
-         （Dortania macOS 26 Tahoe 页明确写：唯一办法是整份移除 WhateverGreen.kext）。
-    Intel 平台的 WhateverGreen 负责核显输出，绝不能移除；SetupVirtualMap 由 STAY 引擎按芯片组决定，
-    这里不覆盖，避免误伤 AM4/500 系等需要关闭它的板子。返回是否有改动。
-    """
-    if (major(macos_version) or 0) < 26:
-        return False
-    changed = False
-    sec = cfg.setdefault("Misc", {}).setdefault("Security", {})
-    # 1) 恢复镜像必须用 Apple 签名版本，root_hash 校验关掉后仍能正常加载。
-    if sec.get("DmgLoading") != "Signed":
-        old = sec.get("DmgLoading")
-        sec["DmgLoading"] = "Signed"
-        changed = True
-        log("  [Tahoe 加固] DmgLoading: {} → Signed（避免 OS.dmg.root_hash Err(0xE)）".format(old))
-        change("tahoe-dmg-loading", str(old or ""), "Signed",
-               "Tahoe recovery image must be Apple-signed when Secure Boot is disabled")
-
-    # 2) AMD 平台：Tahoe 安装期移除 WhateverGreen（官方建议，桌面进系统后如需可自行加回）。
-    # detected 在 build 路径里是 gpu_drivers.detect() 的结果（键为 garnet/nullarc 等），
-    # 真正的硬件 GPU 字典在 report["GPU"]；repair 路径则直接传 {"GPU": ...}。
-    # 两种形状都要兼容，否则 Tahoe + AMD 这条修复在生成 EFI 时永远不会生效。
-    detection = detected if isinstance(detected, dict) else {}
-    gpus = detection.get("GPU") if isinstance(detection.get("GPU"), dict) else detection
-    amd = any(
-        isinstance(g, dict) and str(g.get("Manufacturer") or "").lower() == "amd"
-        for g in (gpus or {}).values()
-    )
-    if amd:
-        kernel = cfg.setdefault("Kernel", {}).setdefault("Add", [])
-        kept = []
-        wg_removed = False
-        for entry in kernel:
-            bundle = str((entry or {}).get("BundlePath") or "")
-            if bundle.lower().startswith("whatevergreen.kext"):
-                wg_removed = True
-                log("  [Tahoe 加固] 移除 WhateverGreen.kext：Tahoe 上会导致 AMD connector patching panic")
-                change("tahoe-remove-whatgreen", bundle, "removed",
-                       "Dortania: remove WhateverGreen entirely on macOS 26 (AMD connector patching)")
-                continue
-            kept.append(entry)
-        if wg_removed:
-            cfg["Kernel"]["Add"] = kept
-            changed = True
-    return changed
-
-
-def eb_hardening_config(cfg, macos_version, detected, log, change,
-                        installer_menu=False, amd_override=False):
-    """EB / EXITBS:START 通用加固。生成 EFI 与修复已有 EFI 共用这一套逻辑。
-
-    之前加固只写在 build 的 6c 里，用户拿旧版工具生成的 EFI、或手工改过
-    config.plist 后就没有任何补救手段。这里把规则收敛到一处，repair 命令
-    直接复用，避免两处逻辑不一致造成"又有人卡 EB"。
-    """
-    changed = False
-
-    # STAY 引擎对「台式机 Intel 核显 + DVI/HDMI」会自动加 -igfxvesa，强制 VESA 帧缓冲。
-    boot = cfg.setdefault("NVRAM", {}).setdefault("Add", {}).setdefault(BOOT_GUID, {})
-    boot_args = str(boot.get("boot-args") or "").split()
-    if "-igfxvesa" in boot_args:
-        before = " ".join(boot_args)
-        boot["boot-args"] = " ".join(a for a in boot_args if a != "-igfxvesa")
-        changed = True
-        log("  [显卡参数] 移除 -igfxvesa：会强制 VESA 模式并丢失核显加速")
-        change("boot-args/-igfxvesa", before, str(boot["boot-args"]),
-               "avoid forcing VESA framebuffer and losing Intel iGPU acceleration")
-
-    # OpenCore 只认精确的 "Disabled"；小写 disabled / 空串都可能回落成 Default，
-    # 那就会去找 usr/standalone/OS.dmg.root_hash 并停在 EXITBS:START。
-    sec = cfg.setdefault("Misc", {}).setdefault("Security", {})
-    if sec.get("SecureBootModel") != "Disabled":
-        old = sec.get("SecureBootModel")
-        sec["SecureBootModel"] = "Disabled"
-        changed = True
-        log("  [安全启动] SecureBootModel: {} → Disabled（避免恢复镜像 root_hash 校验失败）".format(old))
-        change("SecureBootModel", str(old or ""), "Disabled",
-               "disable Apple Secure Boot root_hash check on non-Apple hardware")
-
-    # 关键：STAY 引擎只在 NVRAM>Delete 里清 csr-active-config，从不清 secure-boot-model。
-    # 只要固件 NVRAM 里残留过 Default（比如以前用别的 EFI 启过），boot.efi 会读它，
-    # 忽略 config 里的 Disabled —— 这正是"config 已改对、新 EFI 照样卡 EB"的根因。
-    nvram_del = cfg.setdefault("NVRAM", {}).setdefault("Delete", {}).setdefault(BOOT_GUID, [])
-    # 兼容被旧版 gpu.py 写坏成 dict 的配置，否则 append 会抛 AttributeError
-    # 并让 6c 的整批加固都不落盘。
-    if isinstance(nvram_del, dict):
-        nvram_del = [key for key, value in nvram_del.items() if value]
-        cfg["NVRAM"]["Delete"][BOOT_GUID] = nvram_del
-    if "secure-boot-model" not in nvram_del:
-        nvram_del.append("secure-boot-model")
-        changed = True
-        log("  [安全启动] NVRAM 清理 secure-boot-model：避免固件残留覆盖 config 的 Disabled")
-        change("NVRAM/Delete/secure-boot-model", "", "added",
-               "firmware NVRAM can override config SecureBootModel and re-enable root_hash check")
-
-    # 官方文档对 [EB|LD:OFS] Err(0xE) 的明确修复：UEFI>APFS>JumpstartHotPlug。
-    # STAY 引擎在 macOS 25+ 反而关掉 EnableJumpstart，从不开 HotPlug，两个键互不冲突。
-    apfs = cfg.setdefault("UEFI", {}).setdefault("APFS", {})
-    if apfs.get("JumpstartHotPlug") is not True:
-        before = apfs.get("JumpstartHotPlug")
-        apfs["JumpstartHotPlug"] = True
-        changed = True
-        log("  [恢复镜像] JumpstartHotPlug: {} → True（官方针对 Err(0xE) 的修复）".format(before))
-        change("UEFI/APFS/JumpstartHotPlug", str(before), "True",
-               "Dortania: enable APFS JumpstartHotPlug for EB|LD:OFS Err(0xE)")
-
-    # 官方文档对 EXITBS:START 的 UEFI 侧修复，官方 sample 默认即为 True。
-    output = cfg.setdefault("UEFI", {}).setdefault("Output", {})
-    if output.get("ProvideConsoleGop") is not True:
-        before = output.get("ProvideConsoleGop")
-        output["ProvideConsoleGop"] = True
-        changed = True
-        log("  [启动输出] ProvideConsoleGop: {} → True（官方针对 EXITBS 的修复）".format(before))
-        change("UEFI/Output/ProvideConsoleGop", str(before), "True",
-               "Dortania: enable ConsoleGop to get past EXITBS:START")
-
-    # 官方 sample 默认 Signed；配合 SBM Disabled 才不会去校验恢复镜像 root_hash。
-    # 这条对所有 macOS 版本成立，不限 Tahoe。
-    if sec.get("DmgLoading") != "Signed":
-        before = sec.get("DmgLoading")
-        sec["DmgLoading"] = "Signed"
-        changed = True
-        log("  [恢复镜像] DmgLoading: {} → Signed（避免 OS.dmg.root_hash Err(0xE)）".format(before))
-        change("DmgLoading", str(before or ""), "Signed",
-               "use Apple-signed recovery image when Secure Boot is disabled")
-
-    # Tahoe 26+：AMD 平台移除 WhateverGreen。
-    tahoe_detected = detected
-    if amd_override and not tahoe_detected:
-        tahoe_detected = {"GPU": {"repair": {"Manufacturer": "AMD"}}}
-    if tahoe_boot_hardening(cfg, macos_version, tahoe_detected, log, change):
-        changed = True
-
-    # 修复已有 EFI 时顺带修好启动盘菜单，避免"看不到 Install macOS"。
-    if installer_menu:
-        menu = cfg.setdefault("Misc", {}).setdefault("Boot", {})
-        if menu.get("HideAuxiliary") is not False:
-            before = menu.get("HideAuxiliary")
-            menu["HideAuxiliary"] = False
-            changed = True
-            change("HideAuxiliary", str(before), "False",
-                   "show recovery installer entry in OpenCore picker")
-        if menu.get("ShowPicker") is not True:
-            before = menu.get("ShowPicker")
-            menu["ShowPicker"] = True
-            changed = True
-            change("ShowPicker", str(before), "True",
-                   "always show OpenCore picker on boot")
-    return changed
-
-
-def repair_efi(args):
-    """修复现有 EFI 的 EB / EXITBS 相关配置；不动 kext、ACPI、序列号。"""
-    import plistlib  # noqa: PLC0415
-    import shutil  # noqa: PLC0415
-
-    root = os.path.abspath(args.efi)
-    candidates = [
-        os.path.join(root, "EFI", "OC", "config.plist"),
-        os.path.join(root, "OC", "config.plist"),
-        os.path.join(root, "config.plist"),
-    ]
-    config_path = next((p for p in candidates if os.path.isfile(p)), None)
-    if config_path is None:
-        raise RuntimeError("在 {} 下找不到 EFI/OC/config.plist".format(root))
-
-    with open(config_path, "rb") as fh:
-        cfg = plistlib.load(fh)
-    backup = config_path + ".pre-ebfix"
-    if not os.path.exists(backup):
-        shutil.copy2(config_path, backup)
-    log("已备份 config.plist → {}".format(os.path.basename(backup)))
-
-    changes = []
-    changed = eb_hardening_config(
-        cfg, args.macos or "", None, log,
-        lambda rule, before, after, why: changes.append({
-            "rule": rule, "before": before, "after": after, "why": why,
-        }),
-        installer_menu=True,
-        amd_override=bool(getattr(args, "amd", False)),
-    )
-    if changed:
-        with open(config_path, "wb") as fh:
-            plistlib.dump(cfg, fh)
-
-    sec = cfg.get("Misc", {}).get("Security", {})
-    boot = cfg.get("NVRAM", {}).get("Add", {}).get(BOOT_GUID, {})
-    return {
-        "ok": True,
-        "config": config_path,
-        "backup": backup,
-        "changed": bool(changed),
-        "changes": changes,
-        "final": {
-            "SecureBootModel": sec.get("SecureBootModel"),
-            "DmgLoading": sec.get("DmgLoading"),
-            "boot-args": boot.get("boot-args", ""),
-        },
-        "hint": "如果仍是 macOS 26 + AMD 显卡卡 EB，请重新生成 EFI（生成时会自动移除 WhateverGreen）。",
-    }
-
-
 def version_menu(os_data, native, oclp):
     """照 select_macos_version 的列表逻辑，生成界面用的版本清单。"""
     if not native or not native[0] or not native[-1]:
@@ -847,7 +639,7 @@ def option_lists(o, macos, smbios, hidden_kexts=None):
     这里不新增任何判定：checked / required / status 全部读自 STAY 引擎的对象，
     SMBIOS 的兼容区间也直接来自它的 mac_devices 数据。
     """
-    from Scripts.datasets.mac_model_data import mac_devices  # noqa: PLC0415
+    from Scripts.datasets import mac_devices  # noqa: PLC0415
 
     kexts = []
     hidden = set(hidden_kexts or ())
@@ -922,8 +714,9 @@ def _auto_turbo_kexts(options, report, log):
     return added
 
 
-# 精确定制会生成不依赖任何第三方框架的 USBMap.kext；这些通用映射驱动
-# 留着只会多下载、多占用 Kernel 槽位，甚至和定制映射抢端口。
+# 精确定制会生成不依赖任何第三方框架的 USBMap.kext。UTB 系列已从本工具的
+# 驱动清单彻底移除；这里保留名单作为拦截/清理防线：万一上游引擎或用户旧 EFI
+# 里仍带这些通用映射驱动，就在下载前取消、并从 EFI 里移除，避免抢端口。
 _LEGACY_USB_KEYSTS = ("USBToolBox", "UTBDefault", "USBInjectAll", "UTBMap")
 
 
@@ -1060,421 +853,26 @@ _NOOTRX_NIGHTLY = "https://git.chefkiss.dev/api/packages/AppleHax/generic/NootRX
 _NOOTRX_MIRROR = "https://github.com/kimichiii/NootRX/releases/download/nightly/NootRX-1.0.0-RELEASE.zip"
 
 
-class _HtmlResponseError(IOError):
-    """加速节点返回了反爬 HTML 页；应把它标记为坏节点，后续不再尝试。"""
+def _robust_fetch(url, destination, sha256=None):
+    """下载一律走 STAY_net 统一引擎；这里只保留引擎侧的日志接口。"""
+    from STAY_net import net_accel  # noqa: PLC0415 - sys.path 在 run() 里才准备好
+    return net_accel.download_file(url, destination, sha256, log=log)
 
 
 def _sha256_file(path):
-    import hashlib
-    h = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    from STAY_net import net_accel  # noqa: PLC0415
+    return net_accel._sha256_file(path)
 
 
 def _disk_free_mb(path):
-    """返回目标盘剩余空闲 MB；拿不到就返回 None，不阻断流程。"""
-    try:
-        import shutil
-        return shutil.disk_usage(path).free // (1024 * 1024)
-    except Exception:
-        return None
+    from STAY_net import net_accel  # noqa: PLC0415
+    return net_accel._disk_free_mb(path)
 
 
 def _no_space_message(need_mb, free_mb, what):
     return ("磁盘空间不足：{} 需要约 {} MB，当前仅剩 {} MB。"
             "请清理磁盘（尤其是 %TEMP%\\.net 和旧版构建产物）后重试。").format(
                 what, need_mb, free_mb if free_mb is not None else "未知")
-
-
-def _fetch_into(url, part, start):
-    """从单个节点写入 .part；支持 Range 续传，返回实际字节数。"""
-    import http.client
-    import time
-    import urllib.request
-
-    headers = {"User-Agent": "STAY-hackintosh", "Accept-Encoding": "identity"}
-    if start:
-        headers["Range"] = "bytes={}-".format(start)
-    response = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=45)
-    try:
-        status = response.getcode()
-        # 节点可能返回 403/404 页面；不经检查就当文件内容收下会污染 EFI。
-        if status not in (200, 206):
-            raise IOError("节点返回 HTTP {}".format(status))
-        # gitwarp 等加速节点偶尔用 200 + text/html 的反爬页冒充下载内容，
-        # 必须识别出来并标记坏节点，否则无 SHA 的下载（OcBinaryData 等）会中招。
-        content_type = ""
-        if hasattr(response, "headers") and response.headers is not None:
-            content_type = response.headers.get("Content-Type", "") or ""
-        if "text/html" in content_type.lower():
-            raise _HtmlResponseError("节点返回了反爬网页")
-        length = response.headers.get("Content-Length") if hasattr(response, "headers") else None
-        resume = bool(start) and status == 206
-        written = start if resume else 0
-        expected = None
-        if length and str(length).isdigit():
-            total = int(length)
-            expected = written + total if resume else total
-        deadline = time.monotonic() + 300          # 单节点总上限 5 分钟
-        last_progress = time.monotonic()
-        host = ""
-        try:
-            import urllib.parse
-            host = urllib.parse.urlsplit(url).hostname or "节点"
-        except Exception:
-            pass
-        with open(part, "ab" if resume else "wb") as handle:
-            while True:
-                if time.monotonic() > deadline:
-                    raise IOError("单个下载源超过 5 分钟")
-                try:
-                    chunk = response.read(1 << 16)
-                except http.client.IncompleteRead as exc:
-                    # 上游 _download_with_progress 不处理这个异常，已下载内容全部丢失。
-                    handle.write(exc.partial)
-                    written += len(exc.partial)
-                    handle.flush()
-                    raise IOError("连接中断，只收到 {} / {} 字节".format(
-                        written, expected if expected is not None else "?"))
-                if not chunk:
-                    break
-                handle.write(chunk)
-                written += len(chunk)
-                # 关键：C# 那边有「连续 3 分钟无输出就杀进程」的看门狗。
-                # 慢节点可能几十秒才吐一点数据，不主动报进度就会被误杀成
-                # 「退出码 -1、没有返回结果」。每 20 秒报一次，看门狗就不会触发。
-                now = time.monotonic()
-                if now - last_progress >= 20:
-                    last_progress = now
-                    size_text = "{:.1f}/{:.1f} MB".format(
-                        written / (1024 * 1024),
-                        expected / (1024 * 1024) if expected else written / (1024 * 1024))
-                    log("  [下载中] {} {}".format(host, size_text))
-        if expected is not None and written != expected:
-            raise IOError("文件不完整，只收到 {} / {} 字节".format(written, expected))
-        return written
-    finally:
-        try:
-            response.close()
-        except Exception:
-            pass
-
-
-def _probe_range_size(candidate):
-    """用 Range 0-0 探测文件总大小；节点不支持分片时返回 0。"""
-    import urllib.request
-    try:
-        request = urllib.request.Request(candidate, headers={
-            "User-Agent": "STAY-hackintosh",
-            "Accept-Encoding": "identity",
-            "Range": "bytes=0-0",
-        })
-        response = urllib.request.urlopen(request, timeout=6)
-    except Exception:
-        return 0
-    try:
-        if response.getcode() != 206:
-            return 0
-        content_type = (response.headers.get("Content-Type") or "").lower()
-        if "text/html" in content_type:
-            return 0
-        match = re.search(r"bytes\s+0-0/(\d+)", response.headers.get("Content-Range") or "")
-        return int(match.group(1)) if match else 0
-    finally:
-        try:
-            response.close()
-        except Exception:
-            pass
-
-
-def _fetch_range_worker(candidate, start, end, path, result, stop_event, net_accel):
-    """下载一个字节区间到独立分片文件；不写共享 .part，避免线程互相覆盖。"""
-    import http.client
-    import time
-    import urllib.parse
-    import urllib.request
-
-    expected = end - start + 1
-    try:
-        request = urllib.request.Request(candidate, headers={
-            "User-Agent": "STAY-hackintosh",
-            "Accept-Encoding": "identity",
-            "Range": "bytes={}-{}".format(start, end),
-        })
-        response = urllib.request.urlopen(request, timeout=45)
-        try:
-            if response.getcode() != 206:
-                raise IOError("节点不支持分片下载")
-            content_type = (response.headers.get("Content-Type") or "").lower()
-            if "text/html" in content_type:
-                if net_accel is not None:
-                    try:
-                        net_accel._bad_nodes.add(net_accel._node_prefix(candidate))
-                    except Exception:
-                        pass
-                raise _HtmlResponseError("节点返回了反爬网页")
-            written = 0
-            deadline = time.monotonic() + 300
-            with open(path, "wb") as handle:
-                while written < expected:
-                    if stop_event.is_set():
-                        raise IOError("其他分片已失败，停止本分片")
-                    if time.monotonic() > deadline:
-                        raise IOError("分片下载超过 5 分钟")
-                    try:
-                        chunk = response.read(min(1 << 16, expected - written))
-                    except http.client.IncompleteRead as exc:
-                        handle.write(exc.partial)
-                        written += len(exc.partial)
-                        if written < expected:
-                            raise IOError("分片连接中断，只收到 {} / {} 字节".format(written, expected))
-                        break
-                    if not chunk:
-                        break
-                    handle.write(chunk)
-                    written += len(chunk)
-            if written != expected:
-                raise IOError("分片不完整，只收到 {} / {} 字节".format(written, expected))
-            result["done"] = True
-        finally:
-            try:
-                response.close()
-            except Exception:
-                pass
-    except Exception as exc:
-        result["error"] = exc
-        if getattr(exc, "errno", None) == 28:
-            stop_event.set()
-        if net_accel is not None and not isinstance(exc, _HtmlResponseError):
-            try:
-                host = urllib.parse.urlsplit(candidate).hostname or ""
-            except Exception:
-                host = ""
-            log("  [分片中断] {}：{}".format(host, exc))
-
-
-def _parallel_fetch(candidates, destination, sha256_hash, total, net_accel):
-    """多节点并行分片下载；任何一片失败就清理并回退串行逻辑。"""
-    import hashlib
-    import queue
-    import shutil
-    import threading
-    import time
-
-    # 节点去重；快的节点通过共享队列多领分片，慢节点只承担一片。
-    unique = []
-    seen = set()
-    for item in candidates:
-        prefix = net_accel._node_prefix(item) if net_accel is not None else item
-        if prefix in seen:
-            continue
-        seen.add(prefix)
-        unique.append(item)
-    workers = min(len(unique), 4)
-    count = min(8, max(2, total // (1024 * 1024)))
-    if workers < 2 or count < 2:
-        return False
-
-    part = destination + ".part"
-    chunk_paths = []
-    chunks = queue.Queue()
-    block = total // count
-    for index in range(count):
-        start = index * block
-        end = total - 1 if index == count - 1 else (index + 1) * block - 1
-        path = "{}.chunk{}".format(part, index)
-        chunk_paths.append(path)
-        chunks.put((index, start, end, path, 0))
-        try:
-            os.remove(path)
-        except OSError:
-            pass
-    log("  [加速] 并行 {} 节点分片下载 {:.1f} MB（{} 片）".format(
-        workers, total / (1024 * 1024), count))
-
-    results = [{} for _ in range(count)]
-    stop_event = threading.Event()
-
-    def _worker(url):
-        while not stop_event.is_set():
-            try:
-                index, start, end, path, attempt = chunks.get_nowait()
-            except queue.Empty:
-                return
-            try:
-                _fetch_range_worker(url, start, end, path,
-                                    results[index], stop_event, net_accel)
-                if results[index].get("error") and attempt < 2 and not stop_event.is_set():
-                    results[index].pop("error", None)
-                    log("  [分片重试] 第 {} 片换节点重试（{}/2）".format(index + 1, attempt + 1))
-                    chunks.put((index, start, end, path, attempt + 1))
-            except Exception:
-                pass
-            finally:
-                chunks.task_done()
-
-    threads = []
-    for index in range(workers):
-        thread = threading.Thread(target=_worker, args=(unique[index % len(unique)],), daemon=True)
-        thread.start()
-        threads.append(thread)
-
-    deadline = time.monotonic() + 330
-    try:
-        while True:
-            if stop_event.is_set():
-                raise IOError("磁盘空间不足或分片失败，已停止并行下载")
-            if all(not thread.is_alive() for thread in threads):
-                break
-            if time.monotonic() > deadline:
-                raise IOError("并行下载超过总时限")
-            for thread in threads:
-                if thread.is_alive():
-                    thread.join(timeout=20)
-            done = 0
-            for path in chunk_paths:
-                try:
-                    done += os.path.getsize(path)
-                except OSError:
-                    pass
-            log("  [下载中] 并行 {} 节点 {:.1f}/{:.1f} MB".format(
-                workers, done / (1024 * 1024), total / (1024 * 1024)))
-        for thread in threads:
-            thread.join()
-        for result in results:
-            if result.get("error"):
-                raise result["error"]
-        actual = 0
-        for path in chunk_paths:
-            actual += os.path.getsize(path)
-        if actual != total:
-            raise IOError("分片合计 {} 字节，期望 {} 字节".format(actual, total))
-        digest = hashlib.sha256()
-        for path in chunk_paths:
-            with open(path, "rb") as handle:
-                for block_data in iter(lambda: handle.read(1 << 20), b""):
-                    digest.update(block_data)
-        if sha256_hash and digest.hexdigest().lower() != str(sha256_hash).lower():
-            raise IOError("并行下载 SHA-256 不符")
-        with open(part, "wb") as output:
-            for path in chunk_paths:
-                with open(path, "rb") as handle:
-                    shutil.copyfileobj(handle, output, 1 << 20)
-        os.replace(part, destination)
-        log("  [下载完成] {}（{} 字节，并行 {} 节点）".format(
-            os.path.basename(destination), os.path.getsize(destination), workers))
-        return True
-    except Exception as exc:
-        log("  [并行下载回退] {}".format(exc))
-        return False
-    finally:
-        for path in chunk_paths:
-            try:
-                os.remove(path)
-            except OSError:
-                pass
-
-
-def _robust_fetch(url, destination, sha256_hash=None):
-    """多节点 + 断点续传 + 总时限 + SHA-256 校验，替换上游脆弱的下载实现。
-
-    上游 ResourceFetcher.download_and_save_file 只有 10 秒连接超时、没有读取总时限、
-    不处理 IncompleteRead / TimeoutError，10 MB 的 OpenCorePkg 经常下到一半就报
-    'The read operation timed out' 让整个 EFI 生成失败。这里一处修好，所有下载
-    （OpenCorePkg、kext、OcBinaryData、DSDT）都走同一条健壮路径。
-    """
-    import os
-    import urllib.parse
-
-    net_accel = None
-    try:
-        from STAY_net import net_accel as _net_accel
-        net_accel = _net_accel
-        # 内置镜像、历史快节点、接口直下与原始地址一起作为候选；
-        # 首个成功的节点会被提到缓存首位，后续文件优先复用它。
-        candidates = net_accel._candidates(url, True)
-        log("  [加速] {} 个候选下载通道".format(len(candidates)))
-    except Exception:
-        candidates = [url]
-    part = destination + ".part"
-    last_error = None
-    free = _disk_free_mb(os.path.dirname(destination) or ".")
-    if free is not None and free < 64:
-        log("  [磁盘空间不足] 下载 {} 前仅剩 {} MB，已停止以免写坏缓存。".format(
-            os.path.basename(destination), free))
-        return False
-    # 大文件先试多节点并行分片。一次并行探测全部节点，避免逐个探测浪费时间。
-    # 不支持 Range 的镜像会被剔除；直连 github.com 只有在没有足够镜像时才用。
-    total = 0
-    range_nodes = []
-    if len(candidates) > 1:
-        from collections import Counter
-        from concurrent.futures import ThreadPoolExecutor
-        probed = candidates[:8]
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            sizes = list(pool.map(_probe_range_size, probed))
-        usable = [(candidate, size) for candidate, size in zip(probed, sizes)
-                  if size >= 2 * 1024 * 1024]
-        if usable:
-            total = Counter(size for _, size in usable).most_common(1)[0][0]
-            range_nodes = [candidate for candidate, size in usable if size == total]
-            if len(range_nodes) > 2 and url in range_nodes:
-                range_nodes.remove(url)
-            log("  [加速] {} 个节点支持分片".format(len(range_nodes)))
-    if total >= 2 * 1024 * 1024 and _parallel_fetch(
-            range_nodes, destination, sha256_hash, total, net_accel):
-        return True
-    for _round in range(3):
-        for candidate in candidates:
-            start = os.path.getsize(part) if os.path.isfile(part) else 0
-            try:
-                _fetch_into(candidate, part, start)
-            except Exception as exc:  # 单节点失败就换下一个，保留 .part 供续传
-                last_error = exc
-                if getattr(exc, "errno", None) == 28:
-                    log("  [磁盘空间不足] 写入 {} 时磁盘已满，停止换源重试。".format(
-                        os.path.basename(destination)))
-                    try:
-                        os.remove(part)
-                    except OSError:
-                        pass
-                    return False
-                if net_accel is not None and isinstance(exc, _HtmlResponseError):
-                    try:
-                        net_accel._bad_nodes.add(net_accel._node_prefix(candidate))
-                    except Exception:
-                        pass
-                host = urllib.parse.urlsplit(candidate).hostname or "源"
-                log("  [下载中断] {}：{}".format(host, exc))
-                continue
-            if net_accel is not None:
-                try:
-                    net_accel._mark_working(url, candidate)
-                except Exception:
-                    pass
-            got = _sha256_file(part)
-            if sha256_hash and got.lower() != str(sha256_hash).lower():
-                log("  [校验失败] {} SHA-256 不符，换源重下。".format(os.path.basename(destination)))
-                last_error = IOError("SHA-256 不符")
-                try:
-                    os.remove(part)
-                except OSError:
-                    pass
-                continue
-            os.replace(part, destination)
-            log("  [下载完成] {}（{} 字节）".format(
-                os.path.basename(destination), os.path.getsize(destination)))
-            return True
-        # 一轮里所有节点都失败：清掉可能残留的坏分片，避免污染下一轮。
-        if os.path.isfile(part):
-            try:
-                os.remove(part)
-            except OSError:
-                pass
-    log("  [下载失败] {}：{}".format(os.path.basename(destination), last_error))
-    return False
 
 
 def _install_extract_guard(ocs_utils):
@@ -1571,7 +969,6 @@ def run(args):
     tap = OutputTap(sys.stdout)
     global _LAST_TAP
     _LAST_TAP = tap
-    real_stdout = sys.stdout
     sys.stdout = tap
 
     # 引擎原生非交互模式：request_input 不再读 stdin，直接用 Scripts/utils.py 里的
@@ -1830,85 +1227,6 @@ def run(args):
             except Exception as e:  # noqa: BLE001 - 保留 STAY 引擎原 EFI，界面报错
                 result["wifi_apply_error"] = str(e)
                 log("[网卡驱动] 应用失败：{}（EFI 仍是 STAY 引擎原样）".format(e))
-        # ── 6c. 安全启动模型：非 Apple 硬件上必须 Disabled ──────────────────
-        # STAY 引擎在某些判定下会把 SecureBootModel 设成 Default，此时加载 Apple 恢复镜像
-        # 会去找 usr/standalone/DS.dmg.root_hash 校验，黑苹果上必然 Err(0xE) 起不来。
-        # 我们用的就是 Apple 官方恢复镜像，但没有 Apple 的 Secure Boot 硬件，只能关掉校验。
-        config_path = os.path.join(result["efi_dir"], "OC", "config.plist")
-        if os.path.isfile(config_path):
-            try:
-                import plistlib  # noqa: PLC0415
-                with open(config_path, "rb") as fh:
-                    cfg = plistlib.load(fh)
-                # 与「修复已有 EFI」共用同一套 EB 规则，避免两处逻辑漂移。
-                # 把硬件报告里的 GPU 设备表也传进去：detected 是 gpu_drivers 的方案名，
-                # Tahoe + AMD 移除 WhateverGreen 必须按真实硬件判断。
-                hardware_gpu = {}
-                try:
-                    hardware_gpu = (report or {}).get("GPU") or {}
-                except Exception:  # noqa: BLE001 - 报告形状异常时退回原行为
-                    hardware_gpu = {}
-                cfg_changed = eb_hardening_config(
-                    cfg, macos, {"GPU": hardware_gpu, "gpu_detect": detected}, log,
-                    lambda rule, before, after, why: state["changes"].append({
-                        "rule": rule, "before": before, "after": after, "why": why,
-                    }),
-                )
-                if cfg_changed:
-                    with open(config_path, "wb") as fh:
-                        plistlib.dump(cfg, fh)
-            except Exception as e:  # noqa: BLE001 - 配置微调失败不影响 EFI 本身
-                log("  [配置微调] 无法修改 config.plist：{}".format(e))
-
-        # ── 6d. STAY 自研增强层（融入 STAY 引擎生成流程）─────────────────────
-        # EFI 基座由 STAY EFI 引擎生成（真机验证能启动），这里把自研增强作为
-        # 生成链路的一环焊进去，而不是外挂。增强以用户验证过的黄金配置为标准。
-        # 失败只报警、不破坏 STAY 引擎原始 EFI。
-        if os.path.isfile(config_path):
-            try:
-                from STAY_efi import enhance as stay_enhance  # noqa: PLC0415
-                enhance_changes = stay_enhance.enhance_config(config_path, report, macos, log)
-                if enhance_changes:
-                    state["changes"].extend([
-                        {**c, "source": "增强"} for c in enhance_changes
-                    ])
-                    log("  [增强] 已融入 {} 项配置修正".format(len(enhance_changes)))
-            except Exception as e:  # noqa: BLE001 - 增强失败不影响 EFI 本身
-                log("  [增强] 应用失败（保留原 EFI）：{}".format(e))
-
-        # ── 6e. CPUFriend 精确频比数据（Intel 平台）─────────────────────────
-        # SSDT-PLUG 只设 plugin-type，频比表来自 Apple 私有的 FrequencyVectors。
-        # 内置模板库在 Windows 端重建 CPUFriendDataProvider.kext 并注册到 config；
-        # AMD 平台自动跳过（走 AMDRyzenCPUPowerManagement + SMCAMDProcessor）。
-        if os.path.isfile(config_path):
-            try:
-                from STAY_efi import cpufriend_data  # noqa: PLC0415
-                cf_result = cpufriend_data.inject(result["efi_dir"], report, macos, log)
-                if cf_result.get("applied"):
-                    state.setdefault("turbo", {})
-                    state["turbo"]["cpufriend_profile"] = cf_result.get("profile")
-                    state["turbo"]["cpufriend_generation"] = cf_result.get("generation")
-            except Exception as e:  # noqa: BLE001 - 频比注入失败不影响 EFI 本身
-                log("  [睿频] 精确频比数据注入失败（保留 STAY 引擎原 EFI）：{}".format(e))
-
-        # ── 6f. USB 精确定制（自研 usbmap.py auto）────────────────────────
-        # STAY 引擎原生只按 PCI ID 勾 XHCI-unsupported，并塞一个 UTBDefault 通用
-        # 映射。这里用自研探测生成 Apple 原生精确映射，自动移除 UTBDefault 等
-        # 冲突项。探测失败（无管理员权限/无端口）只告警，保留原 EFI。
-        # options["usbmap"] = False 可显式关闭。
-        if os.path.isdir(result.get("efi_dir") or "") and options.get("usbmap", True):
-            try:
-                from STAY_efi import usbmap_inject  # noqa: PLC0415
-                usb_result = usbmap_inject.auto_map(
-                    result["efi_dir"], log=log)
-                if usb_result.get("applied"):
-                    state.setdefault("usb", {})
-                    state["usb"]["auto_map"] = True
-                    state["usb"]["ports"] = usb_result.get("ports")
-                    state["usb"]["controllers"] = usb_result.get("controllers")
-            except Exception as e:  # noqa: BLE001 - USB 定制失败不影响 EFI 本身
-                log("  [USB 定制] 钩子异常（保留 STAY 引擎原 EFI）：{}".format(e))
-
         # 报出本次实际使用的官方 OpenCore 版本，便于核对是否用上了稳定版。
         try:
             with open(os.path.join(cache, "history.json"), encoding="utf-8") as fh:
@@ -1930,8 +1248,14 @@ def run(args):
         log("EFI 已生成：{}".format(result["efi_dir"]))
 
     result["gpu_drivers"] = state.get("gpu_drivers") or []
+    # Rembrandt RDNA2 核显（680M/660M）用 Radeonized，NootedRed/nullarc 都不覆盖 RDNA2。
+    _rdna2_apu = [
+        name for name, props in (report.get("GPU") or {}).items()
+        if str((props or {}).get("Device ID") or "").upper().split("-")[-1] in ("1681", "164D")
+        or "680M" in str(name) or "660M" in str(name)
+    ]
     result["system_drivers"] = gpu_drivers.system_drivers(
-        detected, nvidia_module=nvidia, nvidia_cards=state["cards"])
+        detected, nvidia_module=nvidia, nvidia_cards=state["cards"], rdna2_apu=_rdna2_apu)
     result["nvidia"] = {
         "detected": bool(state["cards"]),
         "cards": state["cards"],
@@ -1996,7 +1320,7 @@ def main():
         parser.error("build 需要 --out")
 
     try:
-        result = repair_efi(args) if args.command == "repair" else run(args)
+        result = run(args)
         code = 0
     except SystemExit as exc:  # STAY 引擎自己调用 exit_program() 的情况
         reason = _exit_reason(exc)

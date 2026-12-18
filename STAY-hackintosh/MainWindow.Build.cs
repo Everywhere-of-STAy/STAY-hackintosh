@@ -84,6 +84,10 @@ public sealed partial class MainWindow
         BtnCancel.IsEnabled = true;
         BuildRing.IsActive = true;
         BuildLogText.Text = "";
+        // 进度条从零开始：解锁 Phase，避免上一次的终态锁定让本次日志被忽略。
+        UnlockProgress(BuildProgressBar);
+        BuildProgressBar.Value = 0;
+        BuildProgressBar.IsIndeterminate = true;
 
         try
         {
@@ -133,14 +137,21 @@ public sealed partial class MainWindow
         catch (OperationCanceledException)
         {
             AppendLog(LocalizationService.L("已取消。"));
+            FinishProgress(BuildProgressBar, BuildProgressText, null);
         }
         catch (Exception ex)
         {
             AppendLog("");
             AppendLog(LocalizationService.L("生成失败：") + ex.Message);
+            FinishProgress(BuildProgressBar, BuildProgressText, false);
         }
         finally
         {
+            // 只在还没锁定终态时补一个「完成」：成功日志通常会自己锁定；
+            // 失败/取消已在 catch 里锁定，不能被这里覆盖。
+            // 引擎被 kill 或静默退出时没锁过，这里兜底，进度条就不会冻在中间值。
+            if ((BuildProgressBar.Tag as Phase)?.Locked != true)
+                FinishProgress(BuildProgressBar, BuildProgressText, true);
             BtnBuild.IsEnabled = true;
             BtnCancel.IsEnabled = false;
             BuildRing.IsActive = false;
@@ -151,62 +162,4 @@ public sealed partial class MainWindow
 
     private void BtnCancel_Click(object sender, RoutedEventArgs e) => _buildCts?.Cancel();
 
-    /// <summary>
-    /// 对已有 EFI 做卡 EB / EXITBS 修复：SecureBootModel=Disabled、DmgLoading=Signed、
-    /// 去掉 -igfxvesa、显示安装项，必要时移除 AMD 的 WhateverGreen。只改 config.plist。
-    /// </summary>
-    private async void BtnEfiRepair_Click(object sender, RoutedEventArgs e)
-    {
-        var dir = OutputPathBox.Text?.Trim();
-        if (string.IsNullOrWhiteSpace(dir)) dir = await PickFolderAsync();
-        if (string.IsNullOrWhiteSpace(dir))
-        {
-            AppendLog(LocalizationService.L("请先在上方选择或输入要修复的 EFI 输出目录。"));
-            return;
-        }
-
-        BtnEfiRepair.IsEnabled = false;
-        BuildRing.IsActive = true;
-        try
-        {
-            var macos = _plan?.MacOsVersion ?? "";
-            var args = $"repair --efi \"{dir}\"";
-            if (!string.IsNullOrWhiteSpace(macos)) args += $" --macos {macos}";
-            if (HasAmdGpu()) args += " --amd";
-
-            AppendLog(LocalizationService.Lf("修复已有 EFI（只改 config.plist，自动备份）：{0}", dir));
-            var code = await EngineRunner.RunEfiRepairAsync(args, new Progress<string>(AppendLog));
-            AppendLog(code == 0
-                ? "修复完成。把修复后的 EFI 重新写进 U 盘再启动；原 config 已备份为 config.plist.pre-ebfix。"
-                : $"修复失败（退出码 {code}），请查看上方日志。");
-        }
-        catch (Exception ex)
-        {
-            AppendLog(LocalizationService.L("修复失败：") + ex.Message);
-        }
-        finally
-        {
-            BtnEfiRepair.IsEnabled = true;
-            BuildRing.IsActive = false;
-        }
-    }
-
-    private bool HasAmdGpu()
-    {
-        try
-        {
-            if (_session == null || !File.Exists(_session.ReportJson)) return false;
-            using var doc = JsonDocument.Parse(File.ReadAllText(_session.ReportJson));
-            if (!doc.RootElement.TryGetProperty("GPU", out var gpus) || gpus.ValueKind != JsonValueKind.Object)
-                return false;
-            foreach (var item in gpus.EnumerateObject())
-            {
-                if (item.Value.TryGetProperty("Manufacturer", out var maker) &&
-                    string.Equals(maker.GetString(), "AMD", StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-        }
-        catch { /* 读不到报告就按 Intel 处理，不误删 WhateverGreen */ }
-        return false;
-    }
 }

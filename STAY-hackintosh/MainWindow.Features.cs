@@ -162,7 +162,7 @@ public sealed partial class MainWindow
             EfiCheckSummary.Text = errors > 0
                 ? $"检查完成：{errors} 项错误、{warnings} 项警告。建议重新生成 EFI。"
                 : warnings > 0
-                    ? $"检查完成：{warnings} 项警告，其余正常。点「修复已有 EFI」可一键处理卡 EB 相关项。"
+                    ? $"检查完成：{warnings} 项警告，其余正常。详见下方逐项建议。"
                     : "检查完成：未发现卡 EB 相关的常见问题。";
         }
         catch (Exception ex)

@@ -1,5 +1,4 @@
-using System.Net;
-using System.Net.Http.Headers;
+using System.Diagnostics;
 
 namespace StayHackintosh.Services;
 
@@ -20,42 +19,40 @@ public sealed record DownloadProgress(long Received, long? Total, double BytesPe
 }
 
 /// <summary>
-/// 带多镜像回退与断点续传的下载器。加速通道由 DownloadAccelerator 统一提供，
-/// 这里只负责按候选顺序拉取、续传和校验。
+/// 界面侧下载入口：所有候选地址、回退、续传、分片、校验都由
+/// STAY_net/net_accel.py 统一网络引擎完成。这里只做参数传递和进度转换，
+/// 不再自带 HttpClient、镜像表或第二套下载逻辑。
 /// </summary>
 public sealed class HttpDownloader : IDisposable
 {
-    // 兼容既有调用：实际顺序见 DownloadAccelerator.Mirrors。
-    public static readonly string[] DefaultMirrors = DownloadAccelerator.Mirrors;
-    // null = 按 URL 形态自动选节点；只有显式指定时才覆盖。
-    public static string[]? MirrorOverride { get; set; }
+    public static bool IsGitHub(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        (uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.EndsWith("githubusercontent.com", StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.Equals("githubassets.com", StringComparison.OrdinalIgnoreCase));
 
-    private readonly HttpClient _http;
-
-    public HttpDownloader()
+    /// <summary>候选地址完全由统一网络引擎决定（含 CDN、快节点、坏节点过滤）。</summary>
+    public static List<string> BuildCandidates(string url)
     {
-        var handler = new HttpClientHandler
+        try
         {
-            AutomaticDecompression = DecompressionMethods.All,
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 10
-        };
-
-        _http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("STAY-hackintosh/1.0");
-        _http.DefaultRequestHeaders.Accept.ParseAdd("*/*");
+            var (code, output) = EngineRunner.RunNetEngineAsync(
+                $"candidates {Q(url)} --download").GetAwaiter().GetResult();
+            if (code == 0)
+            {
+                var line = output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(x => x.Trim()).LastOrDefault(x => x.StartsWith('['));
+                if (line != null)
+                {
+                    var list = System.Text.Json.JsonSerializer.Deserialize<List<string>>(line);
+                    if (list is { Count: > 0 }) return list;
+                }
+            }
+        }
+        catch { /* 引擎不可用时退回原始地址，不让界面卡死 */ }
+        return new List<string> { url };
     }
 
-    public static bool IsGitHub(string url) => DownloadAccelerator.IsGitHub(url);
-
-    /// <summary>构造候选 URL 列表：加速前缀 + 直连兜底。</summary>
-    public static List<string> BuildCandidates(string url) =>
-        DownloadAccelerator.BuildCandidates(url, MirrorOverride);
-
-    private static Task<List<string>> BuildCandidatesAsync(string url, CancellationToken ct) =>
-        Task.FromResult(BuildCandidates(url));
-
-    /// <summary>依次尝试候选源下载到本地，支持续传。返回实际生效的源。</summary>
     public async Task<string> DownloadAsync(
         string url,
         string destPath,
@@ -63,153 +60,58 @@ public sealed class HttpDownloader : IDisposable
         IProgress<string>? log = null,
         CancellationToken ct = default)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destPath))!);
+        var args = $"download {Q(url)} {Q(destPath)}";
+        var sw = Stopwatch.StartNew();
+        long lastReceived = 0;
+        var (code, output) = await EngineRunner.RunNetEngineAsync(args, log, ct).ConfigureAwait(false);
 
-        var candidates = await BuildCandidatesAsync(url, ct).ConfigureAwait(false);
-        Exception? last = null;
-
-        for (var i = 0; i < candidates.Count; i++)
+        if (progress != null)
         {
-            var candidate = candidates[i];
-            ct.ThrowIfCancellationRequested();
-
-            try
+            foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
-                log?.Report(LocalizationService.Lf("下载源 [{0}/{1}]: {2}", i + 1, candidates.Count, Shorten(candidate)));
-                // HttpClient 设的是无限超时（大文件需要），但镜像连上后可能停止返回数据。
-                // 真正的判定应该看「多久没有字节进展」，不能给几百 MB 的驱动包固定 45 秒总时限。
-                // DownloadFromAsync 内部按 20 秒空闲换源；这里只留 10 分钟硬上限兜底。
-                using var sourceTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                sourceTimeout.CancelAfter(TimeSpan.FromMinutes(10));
-                await DownloadFromAsync(candidate, destPath, progress, sourceTimeout.Token).ConfigureAwait(false);
-                return candidate;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && File.Exists(destPath))
-            {
-                // 上次留下的残缺文件比源文件还长时，所有镜像都会返回 416。
-                // 删掉重下，而不是让每个源都重复失败且没有自愈路径。
-                log?.Report(LocalizationService.L("  续传文件长度异常（416），删除后从头重下。"));
-                try { File.Delete(destPath); } catch { /* 下一次 DownloadFromAsync 会报更明确的错 */ }
-                try
-                {
-                    using var retryTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    retryTimeout.CancelAfter(TimeSpan.FromMinutes(10));
-                    await DownloadFromAsync(candidate, destPath, progress, retryTimeout.Token).ConfigureAwait(false);
-                    return candidate;
-                }
-                catch (Exception retryEx)
-                {
-                    last = retryEx;
-                    log?.Report(LocalizationService.Lf("  重下失败：{0}", retryEx.Message));
-                }
-            }
-            catch (Exception ex)
-            {
-                last = ex;
-                log?.Report(LocalizationService.Lf("  该源失败：{0}", ex.Message));
-            }
-        }
-
-        throw new IOException($"所有下载源均失败。最后错误：{last?.Message}", last);
-    }
-
-    private async Task DownloadFromAsync(
-        string url,
-        string destPath,
-        IProgress<DownloadProgress>? progress,
-        CancellationToken ct)
-    {
-        var existing = File.Exists(destPath) ? new FileInfo(destPath).Length : 0;
-
-        // 空闲超时：只要 20 秒内还有字节进来就不打断大文件；卡住的节点则快速换源。
-        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        idle.CancelAfter(TimeSpan.FromSeconds(20));
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        if (existing > 0)
-            request.Headers.Range = new RangeHeaderValue(existing, null);
-
-        using var response = await _http
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, idle.Token)
-            .ConfigureAwait(false);
-        idle.CancelAfter(TimeSpan.FromSeconds(20));
-
-        // 有些镜像不支持 Range，会直接回 200，此时从头写
-        var append = existing > 0 && response.StatusCode == HttpStatusCode.PartialContent;
-        if (response.StatusCode != HttpStatusCode.OK && !append)
-            response.EnsureSuccessStatusCode();
-
-        // 加速节点会拿反爬挑战页冒充下载内容（raw.githubusercontent 上尤其明显，
-        // 返回的是 gzip 压缩的 HTML）。下载目标一律是二进制文件，看到网页就换源。
-        var mediaType = response.Content.Headers.ContentType?.MediaType ?? "";
-        if (mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase))
-            throw new IOException("节点返回了网页，不是下载文件。");
-
-        var total = response.Content.Headers.ContentLength is { } len
-            ? (append ? existing + len : len)
-            : (long?)null;
-
-        var alreadyReceived = append ? existing : 0;
-
-        await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        await using var target = new FileStream(
-            destPath,
-            append ? FileMode.Append : FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            81920,
-            useAsync: true);
-
-        var buffer = new byte[81920];
-        long received = alreadyReceived;
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        var lastReport = 0L;
-
-        while (true)
-        {
-            var read = await source.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
-            if (read == 0) break;
-            idle.CancelAfter(TimeSpan.FromSeconds(20)); // 有进展就重新计时
-
-            await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-            received += read;
-
-            if (sw.ElapsedMilliseconds >= 250)
-            {
-                var bps = (received - lastReport) * 1000.0 / sw.ElapsedMilliseconds;
-                lastReport = received;
-                progress?.Report(new DownloadProgress(received, total, bps));
+                var text = line.Trim();
+                if (!text.StartsWith("PROGRESS|", StringComparison.Ordinal)) continue;
+                var parts = text.Split('|');
+                if (parts.Length < 3 || !long.TryParse(parts[1], out var received)) continue;
+                if (!long.TryParse(parts[2], out var total)) total = 0;
+                var seconds = Math.Max(0.1, sw.Elapsed.TotalSeconds);
+                var speed = Math.Max(0, (received - lastReceived) / seconds);
+                lastReceived = received;
+                progress.Report(new DownloadProgress(received, total > 0 ? total : null, speed));
                 sw.Restart();
             }
         }
 
-        progress?.Report(new DownloadProgress(received, total ?? received, 0));
-
-        if (total is > 0 && received < total)
-            throw new IOException($"文件不完整：{received}/{total} 字节");
+        if (code != 0)
+            throw new IOException($"下载失败（统一网络引擎退出码 {code}）。{Tail(output)}");
+        return url;
     }
 
-    /// <summary>下载文本内容，失败自动换镜像。</summary>
     public async Task<string> GetStringAsync(string url, CancellationToken ct = default)
     {
-        Exception? last = null;
-        foreach (var candidate in await BuildCandidatesAsync(url, ct).ConfigureAwait(false))
+        var temp = Path.Combine(Path.GetTempPath(), "stay-net-" + Guid.NewGuid().ToString("N") + ".bin");
+        try
         {
-            try
-            {
-                return await _http.GetStringAsync(candidate, ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch (Exception ex) { last = ex; }
+            var (code, output) = await EngineRunner.RunNetEngineAsync(
+                $"text {Q(url)} --out {Q(temp)}", null, ct).ConfigureAwait(false);
+            if (code != 0 || !File.Exists(temp))
+                throw new IOException($"读取失败（统一网络引擎退出码 {code}）。{Tail(output)}");
+            return await File.ReadAllTextAsync(temp, ct).ConfigureAwait(false);
         }
-        throw new IOException($"所有源均失败：{last?.Message}", last);
+        finally
+        {
+            try { File.Delete(temp); } catch { /* 临时文件清理失败不影响结果 */ }
+        }
     }
 
-    private static string Shorten(string url) => url.Length <= 90 ? url : url[..87] + "...";
+    private static string Q(string value) => "\"" + value.Replace("\"", "") + "\"";
 
-    public void Dispose() => _http.Dispose();
+    private static string Tail(string output)
+    {
+        var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        return string.Join(" | ", lines.TakeLast(3));
+    }
+
+    public void Dispose() { }
 }

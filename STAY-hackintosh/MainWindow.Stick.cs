@@ -227,21 +227,50 @@ public sealed partial class MainWindow
             StickLog(LocalizationService.L("尚未找到已生成的 EFI。请先到「生成 EFI」生成，或点「浏览…」手动选择目录。"));
     }
 
-    /// <summary>未打包应用里 FolderPicker 可能抛异常，必须兜住，否则按钮表现为“点了没反应”。</summary>
+    /// <summary>
+    /// 文件夹选择：优先用 Win32 IFileOpenDialog（任何权限/环境都能弹窗），
+    /// 失败再退回 WinRT FolderPicker。旧版只用 FolderPicker，在部分系统上静默失败
+    /// 或抛 0x80004005，表现就是「浏览…点了没反应 / 打不开窗口」（微软已知问题 #4625）。
+    /// </summary>
     private static async Task<string?> PickFolderAsync()
     {
+        var hwnd = IntPtr.Zero;
+        try
+        {
+            hwnd = WinRT.Interop.WindowNative.GetWindowHandle(
+                App.MainWindowInstance ?? throw new InvalidOperationException("窗口未就绪"));
+        }
+        catch (Exception ex)
+        {
+            AppThemeService.WriteDiag("PickFolder hwnd: " + ex);
+        }
+
+        // 主路径：Win32 经典对话框，稳定可靠。它是模态的，放线程池避免阻塞 UI。
+        if (hwnd != IntPtr.Zero)
+        {
+            try
+            {
+                var (shown, path) = await Task.Run(() => Win32FolderPicker.TryPick(hwnd));
+                if (shown) return path; // 对话框弹出过：选定路径或用户取消，都不再弹后备
+            }
+            catch (Exception ex)
+            {
+                AppThemeService.WriteDiag("PickFolder Win32: " + ex);
+            }
+        }
+
+        // 后备：Win32 对话框压根没弹出来（构造失败/异常）才用 WinRT FolderPicker。
         try
         {
             var picker = new Windows.Storage.Pickers.FolderPicker();
             picker.FileTypeFilter.Add("*");
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindowInstance ?? throw new InvalidOperationException("窗口未就绪"));
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+            if (hwnd != IntPtr.Zero) WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
             var folder = await picker.PickSingleFolderAsync();
             return folder?.Path;
         }
         catch (Exception ex)
         {
-            AppThemeService.WriteDiag("PickFolder: " + ex);
+            AppThemeService.WriteDiag("PickFolder WinRT: " + ex);
             return null;
         }
     }

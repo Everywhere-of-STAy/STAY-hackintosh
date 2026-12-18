@@ -31,7 +31,7 @@ _SPOOF_NAME_HINTS = (
 
 # 有第三方 kext 驱动路径的设备类别（AppleALC / itlwm / 等）
 _DRIVER_HINTS = {
-    "sound": ("realtek", "alc", "high definition audio", "conexant", "vIA", "idt"),
+    "sound": ("realtek", "alc", "high definition audio", "conexant", "via", "idt"),
     "network": ("intel", "realtek", "broadcom", "atheros", "mediatek", "ax200", "ax210"),
     "bluetooth": ("intel", "broadcom", "realtek", "ax200", "ax210"),
 }
@@ -55,6 +55,17 @@ _REAL_AUDIO_VENDORS = frozenset((
     "1B10",  # VIA
 ))
 
+# 物理 NVMe SSD 常见 vendor（名字不含 NVMe 字样时按厂商放行，macOS 自带 IONVMeFamily）
+_NVME_SSD_VENDORS = frozenset((
+    "144D",  # Samsung (PM981/970 EVO…)
+    "15B7",  # Western Digital / SanDisk
+    "1C5C",  # SK Hynix
+    "1E0F",  # Kioxia / Toshiba
+    "1E4B",  # Phison (OEM NVMe)
+    "1987",  # Phison
+    "126F",  # Silicon Motion
+))
+
 
 def _vendor_pid(device_id):
     """从 '1002-AA01' / '1002:AA01' 取 (vendor, pid)，均大写。"""
@@ -66,18 +77,25 @@ def _vendor_pid(device_id):
 
 
 def is_software_audio_endpoint(group, name, props):
-    """判断是否为 Windows 软件音频端点（应从设备列表过滤）。"""
+    """判断是否为 Windows 软件音频端点（应从设备列表过滤）。
+
+    关键守卫：有真实厂商 Device ID 的（10EC/8086/1002/...）一律是真声卡，
+    哪怕名字里带「扬声器 / 耳机 / Speaker」等端点词也绝不能删——很多笔记本
+    就把 Realtek 声卡命名成「扬声器 Realtek High Definition Audio」。
+    旧版只看名字命中就删，把这些真声卡误杀，导致声卡在界面消失/误判。
+    """
     if group not in ("Sound", "Audio"):
         return False
-    low = str(name or "").lower()
-    # 名称命中端点关键词即视为软件端点（这类端点都不是真实 PCI 设备）
-    if any(k.lower() in low for k in (
-            "扬声器", "digital output", "streaming", "显示器音频",
-            "耳机", "麦克风", "speaker", "headphone", "microphone",
-            "digital input", "monitor audio")):
-        return True
+    device_id = str(props.get("Device ID") or "").strip()
+    # 有真实声卡/音频厂商 ID → 保留（最高优先级，名字再像端点也不删）
+    if device_id and _vendor_of(device_id) in _REAL_AUDIO_VENDORS:
+        return False
     # 无 Device ID 的空条目一律不是可判定硬件
-    if not str(props.get("Device ID") or "").strip():
+    if not device_id:
+        return True
+    # 其余（非真实音频厂商的 ID）名字命中端点词才删
+    low = str(name or "").lower()
+    if any(k.lower() in low for k in _AUDIO_ENDPOINT_HINTS):
         return True
     return False
 
@@ -133,16 +151,22 @@ def classify_device(group, name, props, compat, oclp, selected_macos=None):
         # 这类设备多数靠第三方 kext 或无实质影响，不阻塞启动
         return True, "driver", False
 
-    # Windows 系统自带的虚拟/软件设备，不是要装进 macOS 的硬件，一律不算阻塞
-    if "microsoft" in low or "kernel debug" in low or "存储空间" in low:
+    # 虚拟/软件设备（Windows 自带 + 第三方模拟器），不是要装进 macOS 的物理硬件，
+    # 一律不算阻塞。MuMu 模拟器的 Virtual Display Adapter 就属于这类。
+    if ("microsoft" in low or "kernel debug" in low or "存储空间" in low
+            or any(k in low for k in ("virtual display", "mumu", "virtualbox", "vmware",
+                                      "qemu", "hyper-v", "parallels", "virtual gpu"))):
         return True, "native", False
 
-    # 芯片组原生 SATA/AHCI 控制器：macOS 自带 AppleAHCI 驱动，STAY 引擎查不到
-    # 数据就打 Unsupported，实为误报（如 Intel 8/9 系 8086-A102）
+    # 芯片组原生 SATA/AHCI 控制器、NVMe 固态控制器：macOS 自带 AppleAHCI / IONVMeFamily
+    # 驱动，STAY 引擎查不到 ID 就打 Unchecked，实为误报。
     if group == "Storage Controllers":
-        if any(k in low for k in ("ahci", "sata")):
+        if any(k in low for k in ("ahci", "sata", "nvme", "nvm express")):
             return True, "native", False
         if vendor == "8086" and pid in ("A102", "A103", "8C02", "8C03", "2922"):
+            return True, "native", False
+        # 名字不含 NVMe 字样的物理 NVMe SSD（三星 PM981 等）：macOS 自带 IONVMeFamily 驱动。
+        if vendor in _NVME_SSD_VENDORS:
             return True, "native", False
 
     # 4) 原生支持路径

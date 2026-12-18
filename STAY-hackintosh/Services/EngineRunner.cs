@@ -393,83 +393,6 @@ public static class EngineRunner
         return await RunAsync(python, WrapScript(script, args), engine, log, ct);
     }
 
-    /// <summary>
-    /// 修复已有 EFI 的卡 EB / EXITBS 配置。只改 config.plist（先备份），
-    /// 不碰 kext / ACPI / 序列号，也不下载任何东西。
-    /// </summary>
-    public static async Task<int> RunEfiRepairAsync(string args,
-        IProgress<string>? log = null, CancellationToken ct = default)
-    {
-        var python = await PythonInstaller.EnsureAsync(log, ct)
-                     ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
-        var engine = ResolveEngineRoot()
-                     ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
-        var script = Path.Combine(engine, "STAY_efi", "cli.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/STAY_efi/cli.py", script);
-        return await RunAsync(python, WrapScript(script, args), engine, log, ct);
-    }
-
-    /// <summary>
-    /// 运行 EFI 编辑器：inspect 读取任意 config.plist 的可编辑项，save 写回改动。
-    /// 结果写到临时 JSON 文件再读回，避免引擎的日志输出混进 JSON。
-    /// </summary>
-    public static async Task<string> RunEfiEditorAsync(string command, string efiDir,
-        string? patchJson = null, IProgress<string>? log = null, CancellationToken ct = default)
-    {
-        var python = await PythonInstaller.EnsureAsync(log, ct)
-                     ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
-        var engine = ResolveEngineRoot()
-                     ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
-        var script = Path.Combine(engine, "STAY_tools", "efi_editor.py");
-        if (!File.Exists(script)) throw new FileNotFoundException("缺少 engine/STAY_tools/efi_editor.py", script);
-
-        var resultFile = Path.Combine(Path.GetTempPath(),
-            $"stay-efi-{command}-{Guid.NewGuid():N}.json");
-        var patchFile = "";
-        try
-        {
-            var args = $"{command} --efi \"{efiDir}\" --json \"{resultFile}\"";
-            if (command == "save")
-            {
-                patchFile = Path.Combine(Path.GetTempPath(), $"stay-efi-patch-{Guid.NewGuid():N}.json");
-                File.WriteAllText(patchFile, patchJson ?? "{}");
-                args += $" --patch \"{patchFile}\"";
-            }
-            else if (command == "oc-set")
-            {
-                // OC 编辑器：edits 是 [{path,type,value}, ...]，走 --edits 传入。
-                patchFile = Path.Combine(Path.GetTempPath(), $"stay-oc-edits-{Guid.NewGuid():N}.json");
-                File.WriteAllText(patchFile, patchJson ?? "{\"edits\":[]}");
-                args += $" --edits \"{patchFile}\"";
-            }
-            else if (command == "oc-edit")
-            {
-                // OC 编辑器结构操作：ops 是 [{op,parent,path,key,type,value,new_key}, ...]。
-                patchFile = Path.Combine(Path.GetTempPath(), $"stay-oc-ops-{Guid.NewGuid():N}.json");
-                File.WriteAllText(patchFile, patchJson ?? "{\"ops\":[]}");
-                args += $" --ops \"{patchFile}\"";
-            }
-
-            var (code, output) = await RunWithOutputAsync(python, WrapScript(script, args), engine, log, ct);
-            if (!File.Exists(resultFile))
-                throw new InvalidOperationException($"EFI 编辑器没有返回结果（退出码 {code}）：{FirstLine(output)}");
-            var json = await File.ReadAllTextAsync(resultFile, ct);
-            using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("ok", out var ok) || !ok.GetBoolean())
-            {
-                var error = doc.RootElement.TryGetProperty("error", out var err)
-                    ? err.GetString() ?? "未知错误" : "未知错误";
-                throw new InvalidOperationException("EFI 编辑器失败：" + error);
-            }
-            return json;
-        }
-        finally
-        {
-            try { File.Delete(resultFile); } catch { }
-            if (patchFile.Length > 0) { try { File.Delete(patchFile); } catch { } }
-        }
-    }
-
     /// <summary>运行 SSDT 工具：list / extract / compile / apply，结果从临时 JSON 读回。</summary>
     public static async Task<string> RunSsdtAsync(string args,
         IProgress<string>? log = null, CancellationToken ct = default)
@@ -502,6 +425,23 @@ public static class EngineRunner
         {
             try { File.Delete(resultFile); } catch { }
         }
+    }
+
+    /// <summary>
+    /// 调用统一网络引擎（STAY_net/net_accel.py）。界面侧所有候选地址、文本读取和
+    /// 文件下载都从这里进，C# 不再维护第二套镜像表。返回 (退出码, 完整输出)。
+    /// </summary>
+    public static async Task<(int Code, string Output)> RunNetEngineAsync(
+        string args, IProgress<string>? log = null, CancellationToken ct = default)
+    {
+        var python = await PythonInstaller.EnsureAsync(log, ct)
+                     ?? throw new InvalidOperationException("内置运行时释放失败。");
+        var engine = ResolveEngineRoot()
+                     ?? throw new InvalidOperationException("未找到引擎目录（engine/）。");
+        var script = Path.Combine(engine, "STAY_net", "net_accel.py");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少统一网络引擎", script);
+        return await RunWithOutputAsync(python, WrapScript(script, args), engine, log, ct)
+            .ConfigureAwait(false);
     }
 
     // ── 进程执行 ────────────────────────────────────────────────────────────

@@ -15,7 +15,7 @@ public sealed record HealthIssue(HealthSeverity Severity, string Title, string D
 /// 这几个反复出问题的关键点，不重复 STAY 引擎的全部兼容性判定，也不给「AMD 必须禁用 WhateverGreen」
 /// 这类已被证明错误的建议（NootRX 与 WEG 同时启用属于客观冲突，仍会提示）。
 ///
-/// 只读：不修改 EFI 的任何文件。要修请用生成页的「修复已有 EFI」按钮，那边才有备份。
+/// 只读：不修改 EFI 的任何文件，仅给出检查建议。
 /// </summary>
 public static class EfiHealthCheckService
 {
@@ -58,7 +58,7 @@ public static class EfiHealthCheckService
             ? new HealthIssue(HealthSeverity.Ok, "SecureBootModel", $"当前值：{sbm}（装机阶段推荐）")
             : new HealthIssue(HealthSeverity.Warning, "SecureBootModel 可能卡 EB",
                 $"当前值：{sbm ?? "（未设置）"}，装机阶段应为 Disabled。",
-                "用「修复已有 EFI」按钮一键改为 Disabled；会先备份原 config。"));
+                "请手动把 Misc>Security>SecureBootModel 改为 Disabled（改前先备份 config.plist）。"));
 
         // 2) DmgLoading 必须配合 SBM=Disabled 用 Signed，否则恢复镜像会被拒。
         var dmg = Get(root, "Misc", "Security", "DmgLoading") as string;
@@ -66,7 +66,7 @@ public static class EfiHealthCheckService
             ? new HealthIssue(HealthSeverity.Ok, "DmgLoading", $"当前值：{dmg}")
             : new HealthIssue(HealthSeverity.Warning, "DmgLoading 可能导致恢复镜像校验失败",
                 $"当前值：{dmg ?? "（未设置）"}，配合 SecureBootModel=Disabled 时应为 Signed。",
-                "用「修复已有 EFI」按钮一键改为 Signed。"));
+                "请手动把 Misc>Security>DmgLoading 改为 Signed。"));
 
         // 3) 固件 NVRAM 里曾残留过 Default 时，boot.efi 会覆盖 config 的 Disabled。
         //    STAY 引擎只清 csr-active-config，从不清 secure-boot-model，所以必须显式检查。
@@ -76,21 +76,21 @@ public static class EfiHealthCheckService
             ? new HealthIssue(HealthSeverity.Ok, "NVRAM 清理 secure-boot-model", "已在 NVRAM>Delete 中声明，可覆盖固件残留。")
             : new HealthIssue(HealthSeverity.Warning, "固件可能覆盖安全启动设置",
                 "NVRAM>Delete 未包含 secure-boot-model；若之前用其他 EFI 启过机，固件残留会重新开启 root_hash 校验。",
-                "用「修复已有 EFI」按钮补上；仍卡 EB 时到 BIOS 里重置一次 NVRAM。"));
+                "请在 NVRAM>Delete 的 7C436110-AB2A-4BBB-A880-FE41995C9F82 节点补上 secure-boot-model；仍卡 EB 时到 BIOS 里重置一次 NVRAM。"));
 
         // 4) 官方文档针对 EB|LD:OFS Err(0xE) 的明确修复项。
         issues.Add(IsTrue(Get(root, "UEFI", "APFS", "JumpstartHotPlug"))
             ? new HealthIssue(HealthSeverity.Ok, "JumpstartHotPlug", "已开启（Err(0xE) 官方修复项）。")
             : new HealthIssue(HealthSeverity.Warning, "JumpstartHotPlug 未开启",
                 "UEFI>APFS>JumpstartHotPlug 关闭时可能出现 EB|LD:OFS Err(0xE)。",
-                "用「修复已有 EFI」按钮一键开启。"));
+                "请手动把该项改为 True。"));
 
         // 5) 官方针对 EXITBS 的启动输出修复项。
         issues.Add(IsTrue(Get(root, "UEFI", "Output", "ProvideConsoleGop"))
             ? new HealthIssue(HealthSeverity.Ok, "ProvideConsoleGop", "已开启（EXITBS 官方修复项）。")
             : new HealthIssue(HealthSeverity.Warning, "ProvideConsoleGop 未开启",
                 "UEFI>Output>ProvideConsoleGop 关闭时部分固件会卡在 EXITBS。",
-                "用「修复已有 EFI」按钮一键开启。"));
+                "请手动把该项改为 True。"));
 
         // 6) STAY 引擎对「台式机 Intel 核显 + DVI/HDMI」会自动加 -igfxvesa，强制 VESA 丢失加速。
         //    安装期有人临时加它绕过花屏，所以只提示、不判为失败。

@@ -465,9 +465,190 @@ SPOOF_GPU_IDS.update({'1002-6611': '1002-6610',
  '1002-73E1': '1002-73E3',
  '1002-73EF': '1002-73FF'})
 
+# ── NullMoth GSP 全量支持表 ──────────────────────────────────────────────
+# 来源：NVIDIA open-gpu-kernel-modules 620.70.06 supported-gpus.json
+# （经 nullmoth/1401 项目整理；覆盖 GeForce/RTX/Quadro/RTX PRO/TITAN/Spark）。
+# 这是纯硬件事实：pid(小写) → 微架构 / 型号名。判定逻辑在 planner.gpu_arch。
+# 采用并集策略：本表 + 下方 pci.ids 独有型号全部保留，支持面只增不减。
+_NVIDIA_GSP_TURING_IDS = (
+    "1e02 1e04 1e07 1e30 1e36 1e78 1e81 1e82 1e84 1e87 1e89 1e90 1e91 1e93 "
+    "1eb0 1eb1 1eb5 1eb6 1ec2 1ec7 1ed0 1ed1 1ed3 1ef5 "
+    "1f02 1f03 1f06 1f07 1f08 1f0a 1f10 1f11 1f12 1f14 1f15 1f36 1f42 1f47 "
+    "1f50 1f51 1f54 1f55 1f76 1f82 1f83 1f91 1f95 1f96 1f97 1f98 1f99 1f9c "
+    "1f9d 1f9f 1fa0 1fb0 1fb1 1fb2 1fb6 1fb7 1fb8 1fb9 1fba 1fbb 1fbc 1fdd "
+    "1ff0 1ff2 1ff9 2182 2184 2187 2188 2191 2192 21c4 21d1"
+).split()
+
+_NVIDIA_GSP_AMPERE_IDS = (
+    "2203 2204 2206 2207 2208 220a 2216 2230 2231 2232 2233 2235 "
+    "2414 2420 2438 2460 2482 2484 2486 2487 2488 2489 249c 249d 24a0 "
+    "24b0 24b1 24b6 24b7 24b8 24b9 24ba 24bb 24c7 24c9 24dc 24dd 24e0 24fa "
+    "2503 2504 2507 2508 2520 2521 2523 2531 2544 2560 2563 2571 2582 2584 "
+    "25a0 25a2 25a5 25a6 25a7 25a9 25aa 25ab 25ac 25ad 25b0 25b2 25b8 25b9 "
+    "25ba 25bb 25bc 25bd 25e0 25e2 25e5 25ec 25ed 25f9 25fa 25fb"
+).split()
+
+_NVIDIA_GSP_ADA_IDS = (
+    "2684 2685 2689 26b1 26b2 26b3 26b5 2702 2704 2705 2709 2717 2730 2757 "
+    "2770 2782 2783 2786 2788 27a0 27b0 27b1 27b2 27ba 27bb 27e0 27fb "
+    "2803 2805 2808 2820 2822 2838 2860 2882 28a0 28a1 28a3 28b0 28b8 28b9 "
+    "28ba 28bb 28e0 28e1 28e3 28f8"
+).split()
+
+_NVIDIA_GSP_BLACKWELL_IDS = (
+    "2b85 2b87 2b8c 2bb1 2bb3 2bb4 2bb5 2bb9 2bbd "
+    "2c02 2c05 2c09 2c18 2c19 2c31 2c33 2c34 2c38 2c39 2c3a 2c58 2c59 2c77 2c79 "
+    "2d04 2d05 2d18 2d19 2d30 2d39 2d58 2d59 2d79 2d83 2d98 2db8 2db9 2dd8 2df9 "
+    "2e03 2e06 2e12 2e13 2f04 2f06 2f18 2f38 2f58"
+).split()
+
+# 权威 ID → 架构映射（小写 pid）。planner.gpu_arch 优先查此表，
+# 让 Turing 工作站卡 / Ampere 移动卡等不再因前缀表缺项被漏判。
+NVIDIA_GSP_ID_ARCH = {
+    **{pid: "Turing" for pid in _NVIDIA_GSP_TURING_IDS},
+    **{pid: "Ampere" for pid in _NVIDIA_GSP_AMPERE_IDS},
+    **{pid: "Ada" for pid in _NVIDIA_GSP_ADA_IDS},
+    **{pid: "Blackwell" for pid in _NVIDIA_GSP_BLACKWELL_IDS},
+}
+NVIDIA_GSP_IDS = frozenset(NVIDIA_GSP_ID_ARCH)
+
+# 全量型号名（小写 pid），用于采集器未给型号时补全界面/说明。
+NVIDIA_GSP_ID_NAMES = {
+    # Turing / GTX 16 / RTX 20 / Quadro RTX
+    "1e02": "TITAN RTX", "1e04": "GeForce RTX 2080 Ti", "1e07": "GeForce RTX 2080 Ti",
+    "1e30": "Quadro RTX 6000", "1e36": "Quadro RTX 6000", "1e78": "Quadro RTX 8000",
+    "1e81": "GeForce RTX 2080 SUPER", "1e82": "GeForce RTX 2080", "1e84": "GeForce RTX 2070 SUPER",
+    "1e87": "GeForce RTX 2080", "1e89": "GeForce RTX 2060", "1e90": "GeForce RTX 2080",
+    "1e91": "GeForce RTX 2070 SUPER", "1e93": "GeForce RTX 2080 SUPER",
+    "1eb0": "Quadro RTX 5000", "1eb1": "Quadro RTX 4000", "1eb5": "Quadro RTX 5000",
+    "1eb6": "Quadro RTX 4000", "1ec2": "GeForce RTX 2070 SUPER", "1ec7": "GeForce RTX 2070 SUPER",
+    "1ed0": "GeForce RTX 2080", "1ed1": "GeForce RTX 2070 SUPER", "1ed3": "GeForce RTX 2080 SUPER",
+    "1ef5": "Quadro RTX 5000",
+    "1f02": "GeForce RTX 2070", "1f03": "GeForce RTX 2060", "1f06": "GeForce RTX 2060 SUPER",
+    "1f07": "GeForce RTX 2070", "1f08": "GeForce RTX 2060", "1f0a": "GeForce GTX 1650",
+    "1f10": "GeForce RTX 2070", "1f11": "GeForce RTX 2060", "1f12": "GeForce RTX 2060",
+    "1f14": "GeForce RTX 2070", "1f15": "GeForce RTX 2060", "1f36": "Quadro RTX 3000",
+    "1f42": "GeForce RTX 2060 SUPER", "1f47": "GeForce RTX 2060 SUPER", "1f50": "GeForce RTX 2070",
+    "1f51": "GeForce RTX 2060", "1f54": "GeForce RTX 2070", "1f55": "GeForce RTX 2060",
+    "1f76": "Quadro RTX 3000", "1f82": "GeForce GTX 1650", "1f83": "GeForce GTX 1630",
+    "1f91": "GeForce GTX 1650", "1f95": "GeForce GTX 1650 Ti", "1f96": "GeForce GTX 1650",
+    "1f97": "GeForce MX450", "1f98": "GeForce MX450", "1f99": "GeForce GTX 1650",
+    "1f9c": "GeForce MX450", "1f9d": "GeForce GTX 1650", "1f9f": "GeForce MX550",
+    "1fa0": "GeForce MX550", "1fb0": "T1000", "1fb1": "T600", "1fb2": "T400",
+    "1fb6": "T600 Laptop GPU", "1fb7": "T550 Laptop GPU", "1fb8": "Quadro T2000",
+    "1fb9": "Quadro T1000", "1fba": "T600 Laptop GPU", "1fbb": "T500",
+    "1fbc": "T1200 Laptop GPU", "1fdd": "GeForce GTX 1650",
+    "1ff0": "T1000 8GB", "1ff2": "T400 4GB", "1ff9": "Quadro T1000",
+    "2182": "GeForce GTX 1660 Ti", "2184": "GeForce GTX 1660", "2187": "GeForce GTX 1650 SUPER",
+    "2188": "GeForce GTX 1650", "2191": "GeForce GTX 1660 Ti", "2192": "GeForce GTX 1650 Ti",
+    "21c4": "GeForce GTX 1660 SUPER", "21d1": "GeForce GTX 1660 Ti",
+    # Ampere / RTX 30 / RTX A 工作站
+    "2203": "GeForce RTX 3090 Ti", "2204": "GeForce RTX 3090", "2206": "GeForce RTX 3080",
+    "2207": "GeForce RTX 3070 Ti", "2208": "GeForce RTX 3080 Ti", "220a": "GeForce RTX 3080",
+    "2216": "GeForce RTX 3080", "2230": "RTX A6000", "2231": "RTX A5000",
+    "2232": "RTX A4500", "2233": "RTX A5500", "2235": "A40",
+    "2414": "GeForce RTX 3060 Ti", "2420": "GeForce RTX 3080 Ti Laptop GPU",
+    "2438": "RTX A5500 Laptop GPU", "2460": "GeForce RTX 3080 Ti Laptop GPU",
+    "2482": "GeForce RTX 3070 Ti", "2484": "GeForce RTX 3070", "2486": "GeForce RTX 3060 Ti",
+    "2487": "GeForce RTX 3060", "2488": "GeForce RTX 3070", "2489": "GeForce RTX 3060 Ti",
+    "249c": "GeForce RTX 3080 Laptop GPU", "249d": "GeForce RTX 3070 Laptop GPU",
+    "24a0": "GeForce RTX 3070 Ti Laptop GPU", "24b0": "RTX A4000", "24b1": "RTX A4000H",
+    "24b6": "RTX A5000 Laptop GPU", "24b7": "RTX A4000 Laptop GPU",
+    "24b8": "RTX A3000 Laptop GPU", "24b9": "RTX A3000 12GB Laptop GPU",
+    "24ba": "RTX A4500 Laptop GPU", "24bb": "RTX A3000 12GB Laptop GPU",
+    "24c7": "GeForce RTX 3060", "24c9": "GeForce RTX 3060 Ti",
+    "24dc": "GeForce RTX 3080 Laptop GPU", "24dd": "GeForce RTX 3070 Laptop GPU",
+    "24e0": "GeForce RTX 3070 Ti Laptop GPU", "24fa": "RTX A4500 Embedded GPU",
+    "2503": "GeForce RTX 3060", "2504": "GeForce RTX 3060", "2507": "GeForce RTX 3050",
+    "2508": "GeForce RTX 3050 OEM", "2520": "GeForce RTX 3060 Laptop GPU",
+    "2521": "GeForce RTX 3060 Laptop GPU", "2523": "GeForce RTX 3050 Ti Laptop GPU",
+    "2531": "RTX A2000", "2544": "GeForce RTX 3060", "2560": "GeForce RTX 3060 Laptop GPU",
+    "2563": "GeForce RTX 3050 Ti Laptop GPU", "2571": "RTX A2000 12GB",
+    "2582": "GeForce RTX 3050", "2584": "GeForce RTX 3050",
+    "25a0": "GeForce RTX 3050 Ti Laptop GPU", "25a2": "GeForce RTX 3050 Laptop GPU",
+    "25a5": "GeForce RTX 3050 Laptop GPU", "25a6": "GeForce MX570",
+    "25a7": "GeForce RTX 2050", "25a9": "GeForce RTX 2050", "25aa": "GeForce MX570 A",
+    "25ab": "GeForce RTX 3050 4GB Laptop GPU", "25ac": "GeForce RTX 3050 6GB Laptop GPU",
+    "25ad": "GeForce RTX 2050", "25b0": "RTX A1000", "25b2": "RTX A400",
+    "25b8": "RTX A2000 Laptop GPU", "25b9": "RTX A1000 Laptop GPU",
+    "25ba": "RTX A2000 8GB Laptop GPU", "25bb": "RTX A500 Laptop GPU",
+    "25bc": "RTX A1000 6GB Laptop GPU", "25bd": "RTX A500 Laptop GPU",
+    "25e0": "GeForce RTX 3050 Ti Laptop GPU", "25e2": "GeForce RTX 3050 Laptop GPU",
+    "25e5": "GeForce RTX 3050 Laptop GPU", "25ec": "GeForce RTX 3050 6GB Laptop GPU",
+    "25ed": "GeForce RTX 2050", "25f9": "RTX A1000 Embedded GPU",
+    "25fa": "RTX A2000 Embedded GPU", "25fb": "RTX A500 Embedded GPU",
+    # Ada / RTX 40 / RTX 4000 Ada
+    "2684": "GeForce RTX 4090", "2685": "GeForce RTX 4090 D", "2689": "GeForce RTX 4070 Ti SUPER",
+    "26b1": "RTX 6000 Ada Generation", "26b2": "RTX 5000 Ada Generation",
+    "26b3": "RTX 5880 Ada Generation", "26b5": "L40",
+    "2702": "GeForce RTX 4080 SUPER", "2704": "GeForce RTX 4080",
+    "2705": "GeForce RTX 4070 Ti SUPER", "2709": "GeForce RTX 4070",
+    "2717": "GeForce RTX 4090 Laptop GPU", "2730": "RTX 5000 Ada Generation Laptop GPU",
+    "2757": "GeForce RTX 4090 Laptop GPU", "2770": "RTX 5000 Ada Generation Embedded GPU",
+    "2782": "GeForce RTX 4070 Ti", "2783": "GeForce RTX 4070 SUPER", "2786": "GeForce RTX 4070",
+    "2788": "GeForce RTX 4060 Ti", "27a0": "GeForce RTX 4080 Laptop GPU",
+    "27b0": "RTX 4000 SFF Ada Generation", "27b1": "RTX 4500 Ada Generation",
+    "27b2": "RTX 4000 Ada Generation", "27ba": "RTX 4000 Ada Generation Laptop GPU",
+    "27bb": "RTX 3500 Ada Generation Laptop GPU", "27e0": "GeForce RTX 4080 Laptop GPU",
+    "27fb": "RTX 3500 Ada Generation Embedded GPU",
+    "2803": "GeForce RTX 4060 Ti", "2805": "GeForce RTX 4060 Ti",
+    "2808": "GeForce RTX 4060", "2820": "GeForce RTX 4070 Laptop GPU",
+    "2822": "GeForce RTX 3050 A Laptop GPU", "2838": "RTX 3000 Ada Generation Laptop GPU",
+    "2860": "GeForce RTX 4070 Laptop GPU", "2882": "GeForce RTX 4060",
+    "28a0": "GeForce RTX 4060 Laptop GPU", "28a1": "GeForce RTX 4050 Laptop GPU",
+    "28a3": "GeForce RTX 3050 A Laptop GPU", "28b0": "RTX 2000 Ada Generation",
+    "28b8": "RTX 2000 Ada Generation Laptop GPU", "28b9": "RTX 1000 Ada Generation Laptop GPU",
+    "28ba": "RTX 500 Ada Generation Laptop GPU", "28bb": "RTX 500 Ada Generation Laptop GPU",
+    "28e0": "GeForce RTX 4060 Laptop GPU", "28e1": "GeForce RTX 4050 Laptop GPU",
+    "28e3": "GeForce RTX 3050 A Laptop GPU", "28f8": "RTX 2000 Ada Generation Embedded GPU",
+    # Blackwell / RTX 50 / RTX PRO / Spark
+    "2b85": "GeForce RTX 5090", "2b87": "GeForce RTX 5090 D", "2b8c": "GeForce RTX 5090 D v2",
+    "2bb1": "RTX PRO 6000 Blackwell Workstation Edition", "2bb3": "RTX PRO 5000 Blackwell",
+    "2bb4": "RTX PRO 6000 Blackwell Max-Q Workstation Edition",
+    "2bb5": "RTX PRO 6000 Blackwell Server Edition", "2bb9": "RTX 6000D",
+    "2bbd": "RTX PRO 5500 Blackwell Workstation Edition",
+    "2c02": "GeForce RTX 5080", "2c05": "GeForce RTX 5070 Ti", "2c09": "GeForce RTX 5070",
+    "2c18": "GeForce RTX 5090 Laptop GPU", "2c19": "GeForce RTX 5080 Laptop GPU",
+    "2c31": "RTX PRO 4500 Blackwell", "2c33": "RTX PRO 4000 Blackwell SFF Edition",
+    "2c34": "RTX PRO 4000 Blackwell", "2c38": "RTX PRO 5000 Blackwell Laptop GPU",
+    "2c39": "RTX PRO 4000 Blackwell Laptop GPU", "2c3a": "RTX PRO 4500 Blackwell Server Edition",
+    "2c58": "GeForce RTX 5090 Laptop GPU", "2c59": "GeForce RTX 5080 Laptop GPU",
+    "2c77": "RTX PRO 5000 Blackwell Embedded GPU", "2c79": "RTX PRO 4000 Blackwell Embedded GPU",
+    "2d04": "GeForce RTX 5060 Ti", "2d05": "GeForce RTX 5060",
+    "2d18": "GeForce RTX 5070 Laptop GPU", "2d19": "GeForce RTX 5060 Laptop GPU",
+    "2d30": "RTX PRO 2000 Blackwell", "2d39": "RTX PRO 2000 Blackwell Laptop GPU",
+    "2d58": "GeForce RTX 5070 Laptop GPU", "2d59": "GeForce RTX 5060 Laptop GPU",
+    "2d79": "RTX PRO 2000 Blackwell Embedded GPU", "2d83": "GeForce RTX 5050",
+    "2d98": "GeForce RTX 5050 Laptop GPU", "2db8": "RTX PRO 1000 Blackwell Laptop GPU",
+    "2db9": "RTX PRO 500 Blackwell Laptop GPU", "2dd8": "GeForce RTX 5050 Laptop GPU",
+    "2df9": "RTX PRO 500 Blackwell Embedded GPU",
+    "2e03": "RTX Spark N1X (6144-core)", "2e06": "RTX Spark N1X (5120-core)",
+    "2e12": "GB10", "2e13": "RTX Spark N1X (6144-core)",
+    "2f04": "GeForce RTX 5070", "2f06": "GeForce RTX 5060",
+    "2f18": "GeForce RTX 5070 Ti Laptop GPU", "2f38": "RTX PRO 3000 Blackwell Laptop GPU",
+    "2f58": "GeForce RTX 5070 Ti Laptop GPU",
+}
+
+# 笔记本 / 移动版 GSP ID（型号名含 Laptop / Mobile / Max-Q）。
+NVIDIA_GSP_LAPTOP_IDS = frozenset(
+    "1fb6 1fb7 1fba 1fbc "
+    "2420 2438 2460 249c 249d 24a0 24b6 24b7 24b8 24b9 24ba 24bb 24dc 24dd 24e0 "
+    "2520 2521 2523 2560 2563 25a0 25a2 25a5 25a7 25a9 25ab 25ac 25ad 25b8 25b9 "
+    "25ba 25bb 25bc 25bd 25e0 25e2 25e5 25ed "
+    "2717 2730 2757 27ba 27bb 28a0 28a1 28a3 28b8 28b9 28ba 28bb 28e0 28e1 28e3 "
+    "2c18 2c19 2c38 2c39 2c58 2c59 2d18 2d19 2d39 2d58 2d59 2d79 2d98 2db8 2db9 "
+    "2dd8 2df9 2f18 2f38 2f58".split()
+)
+
 # ── 新机型 NVIDIA RTX 40/50 全量 ID（来源 pci.ids）────────────────────────
-NVIDIA_RTX40_IDS = frozenset(frozenset({'2820', '2689', '2757', '2682', '2684', '2805', '27e0', '2808', '2703', '2803', '2782', '2685', '2783', '2860', '28e0', '2786', '2717', '28a1', '2705', '2687', '28a0', '2882', '2709', '28e1', '27a0', '2702', '2704', '2788'}))
-NVIDIA_RTX50_IDS = frozenset(frozenset({'2c02', '2d58', '2f04', '2b85', '2b8c', '2d19', '2c18', '2d18', '2f18', '2d05', '2c59', '2c58', '2d59', '2c05', '2c09', '2d83', '2dd8', '2f06', '2b87', '2c19', '2f58', '2f02', '2d98', '2d04'}))
+# GSP 全量表 ∪ pci.ids 独有型号：支持面比 1401 更广（它只有 GSP 表，我们还留着
+# 2682/2687/2703/2f02 等 pci.ids 才有、官方 GSP 表未收的型号）。
+NVIDIA_RTX40_IDS = frozenset(set(_NVIDIA_GSP_ADA_IDS) | {
+    '2682', '2687', '2703', '28a3', '2822', '2838', '28b0', '28b8', '28b9', '28ba', '28bb',
+})
+NVIDIA_RTX50_IDS = frozenset(set(_NVIDIA_GSP_BLACKWELL_IDS) | {
+    '2f02',  # pci.ids: RTX 5070 SUPER（GSP 表未收）
+})
 NVIDIA_GPU_NAMES = {'2682': 'GeForce RTX 4090 Ti',
  '2684': 'GeForce RTX 4090',
  '2685': 'GeForce RTX 4090 D',
@@ -596,3 +777,99 @@ GPU_ID_NAMES = {'2682': 'GeForce RTX 4090 Ti',
  '2f06': 'GeForce RTX 5060',
  '2f18': 'GeForce RTX 5070 Ti Mobile',
  '2f58': 'GeForce RTX 5070 Ti Mobile'}
+
+# ── 派生补全：以 GSP 全量表为底，pci.ids 已有的友好命名优先 ────────────────
+# 这样 Turing/Ampere 工作站卡、RTX PRO、Spark 等都能补全型号，
+# 且不会用官方英文名覆盖掉我们中文的 Max-Q/Mobile 标注。
+for _pid, _name in NVIDIA_GSP_ID_NAMES.items():
+    NVIDIA_GPU_NAMES.setdefault(_pid, _name)
+    GPU_ID_NAMES.setdefault(_pid, _name)
+# 笔记本/移动版判定：GSP 表是权威，补充进已有的 pci.ids 移动卡集合。
+NVIDIA_LAPTOP_GPU_IDS = frozenset(set(NVIDIA_LAPTOP_GPU_IDS) | NVIDIA_GSP_LAPTOP_IDS)
+for _pid in NVIDIA_GSP_LAPTOP_IDS:
+    NVIDIA_LAPTOP_GPU_NAMES.setdefault(_pid, NVIDIA_GSP_ID_NAMES.get(_pid, ""))
+
+# ── AMD 同 die / 跨 die / GCN 仿冒映射（借鉴 nullmoth/1401 amd_gpu.py）─────
+# 来源：Dortania GPU-Buyers-Guide + Linux amdgpu + 真机上报。
+# 同 die spoof：同一颗 GPU、只是 PCI ID 不同 → 让 macOS 用同芯片受支持型号的驱动。
+# GCN 全系：Apple 只带 Mac 用过的 ID，其余同芯片 ID 指向受支持 sibling。
+# setdefault 保证我们原有的友好映射优先，只补充我们没有的条目（支持面只增不减）。
+_AMD_EXTRA_SPOOFS = {
+    # Navi 21 → RX 6800/6900 XT (73BF)
+    '73A0': '73BF', '73A1': '73BF', '73A5': '73BF', '73A8': '73BF',
+    '73A9': '73BF', '73AC': '73BF', '73AD': '73BF', '73AE': '73BF',
+    # Navi 23 → RX 6600 XT (73FF)
+    '73E1': '73FF', '73E2': '73FF', '73E8': '73FF', '73E9': '73FF',
+    '73EA': '73FF', '73EB': '73FF', '73EC': '73FF', '73ED': '73FF',
+    # Navi 12 / Navi 10
+    '7362': '7360', '731E': '731F',
+    # Lexa / Polaris 12 → Baffin RX 550 (67FF)
+    '6980': '67FF', '6981': '67FF', '6985': '67FF', '6986': '67FF',
+    '6987': '67FF', '6995': '67FF', '6997': '67FF', '699F': '67FF',
+    # GCN 1-3 → Mac 出货 sibling
+    '6784': '6798', '6788': '6798', '678A': '6798', '6791': '6798',
+    '6792': '6798', '6799': '6798', '679B': '6798',
+    '6809': '6810', '6811': '6810', '6816': '6810', '6817': '6810', '6802': '6800',
+    '6822': '683F', '6824': '683F', '6826': '683F', '6828': '683F',
+    '6829': '683F', '682A': '683F', '682C': '683F', '682E': '683F',
+    '6830': '683F', '6831': '683F', '6837': '683F', '6838': '683F',
+    '6649': '665C', '6658': '665C',
+    '67A0': '67B0', '67A1': '67B0', '67A2': '67B0', '67A8': '67B0',
+    '67A9': '67B0', '67AA': '67B0', '67B8': '67B0', '67B9': '67B0',
+    '67BA': '67B0', '67BE': '67B0',
+    '6928': '6939', '6929': '6939', '692B': '6939', '692F': '6939',
+}
+for _src, _dst in _AMD_EXTRA_SPOOFS.items():
+    SPOOF_GPU_IDS.setdefault('1002-' + _src, '1002-' + _dst)
+
+# APU 核显细分：1401 amd_gpu.py 的 Vega/RDNA APU 全量（含 Lucienne 164C、
+# Van Gogh 163F、Granite Ridge 13C0、Strix Point 150E、Strix Halo 1586 等）。
+AMD_VEGA_APU_IDS = frozenset('15DD 15D8 15E7 1636 164C 1638'.split())
+AMD_RDNA2_APU_IDS = frozenset('163F 1506 1681 164E 13C0'.split())
+AMD_RDNA3_APU_IDS = frozenset('15BF 15C8 150E 1586 1900'.split())
+# Apple 原生 Metal 加速命中表（1401 APPLE_ACCEL_IDS + FIELD_PROVEN_IDS）：
+# 在 native 区间内但不在表中的 ID 只有帧缓冲、无 Metal，不应承诺"原生全加速"。
+AMD_APPLE_ACCEL_IDS = frozenset((
+    '67C0', '67C1', '67C2', '67C4', '67C7', '67C8', '67C9', '67CA', '67CC', '67CF',
+    '67D0', '67DF', '67E0', '67E1', '67E3', '67E7', '67E8', '67E9', '67EB', '67EF',
+    '67FF', '66A0', '66A1', '66A2', '66A3', '66A7', '66AF',
+    '6860', '6861', '6862', '6863', '6864', '6867', '6868', '6869', '686A', '686B',
+    '686C', '686D', '686E', '686F', '687F',
+    '69A0', '69A1', '69A2', '69A3', '69AF',
+    '7310', '7312', '7318', '7319', '731A', '731B', '731F',
+    '7340', '7341', '7343', '7347', '734F', '7360',
+    '73A2', '73A3', '73AB', '73BF', '73E0', '73E3', '73FF',
+    '73EF',  # FIELD_PROVEN：RX 6650 XT 十台真机 macOS 15 无 spoof 即 Metal
+))
+
+# ── AMD 独显 device-id 区间分类（借鉴 nullmoth/1401 amd_gpu.py）────────────
+# 来源：Linux amdgpu pci id 表 + 真机上报。区间为闭区间 [lo, hi]，窄区间在前。
+# arch 值用 STAY 引擎标签，供 planner.gpu_arch 在名称匹配之前精确判定。
+AMD_DID_RANGE_ARCH = (
+    (0x6640, 0x665F, "GCN"),
+    (0x6600, 0x6667, "GCN"),
+    (0x6780, 0x679F, "GCN"),
+    (0x6800, 0x681F, "GCN"),
+    (0x6820, 0x684F, "GCN"),
+    (0x67A0, 0x67BF, "GCN"),
+    (0x6900, 0x693F, "GCN"),
+    (0x7300, 0x730F, "GCN"),
+    (0x699F, 0x699F, "GCN/Polaris"),
+    (0x67C0, 0x67DF, "GCN/Polaris"),
+    (0x67E0, 0x67FF, "GCN/Polaris"),
+    (0x6860, 0x687F, "GCN/Polaris"),
+    (0x66A0, 0x66AF, "GCN/Polaris"),
+    (0x69A0, 0x69AF, "GCN/Polaris"),
+    (0x7310, 0x731F, "RDNA1/Navi"),
+    (0x7340, 0x734F, "RDNA1/Navi"),
+    (0x7360, 0x736F, "RDNA1/Navi"),
+    (0x73A0, 0x73BF, "RDNA2"),
+    (0x73C0, 0x73DF, "RDNA2"),
+    (0x73E0, 0x73FF, "RDNA2"),
+    (0x7420, 0x743F, "RDNA2"),
+    (0x7448, 0x745F, "RDNA3"),
+    (0x7470, 0x747F, "RDNA3"),
+    (0x7480, 0x749F, "RDNA3"),
+    (0x7550, 0x756F, "RDNA4"),
+    (0x7590, 0x75AF, "RDNA4"),
+)

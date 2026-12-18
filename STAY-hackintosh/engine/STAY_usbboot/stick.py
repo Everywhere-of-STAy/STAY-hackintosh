@@ -74,10 +74,8 @@ def _reveal_installer(usb_root):
         RT.GV wake-failure / EB.WL.PWLFNV Err(0xE)
         EB.LD.OFS OPEN Err(0xE) "usr\\standalone\\OS.dmg.root_hash"
         EB.RH.LRH Err(0xE) → LOG:EXITBS:START
-    这是 SecureBootModel 与恢复镜像 root_hash 不匹配。efi/config.py 的 harden_config()
-    在「生成 EFI」时已修全套，但写盘这条路径以前只改了 3 项，漏了 NVRAM 残留清理
-    和 APFS/UEFI 几处，导致「以前用别的 EFI 启过」的机器写盘后照样卡 EB。
-    这里补齐，和独立 EFI 引擎的规则保持一致（两处同源，别再各写一套）。
+    这是 SBM/DmgLoading 与恢复镜像 root_hash 校验冲突。生成阶段已在源头设对，
+    这里对已构建的 EFI 再做一次兜底校正（例如用户拿来的是旧版 EFI），只改 U 盘这份。
 
     只改写到 U 盘上的这一份，不动 <build> 里的 EFI，也不碰序列号 / Kext / Driver。
     """
@@ -106,10 +104,12 @@ def _reveal_installer(usb_root):
     if sec.get("SecureBootModel") != "Disabled":
         sec["SecureBootModel"] = "Disabled"
         changed.append("SecureBootModel=Disabled")
-    # 配合 SBM Disabled，恢复镜像要用 Apple 签名版，否则仍会校验 root_hash。
-    if sec.get("DmgLoading") != "Signed":
-        sec["DmgLoading"] = "Signed"
-        changed.append("DmgLoading=Signed")
+    # SBM=Disabled 时 DmgLoading 必须是 Any：Signed 会让 OpenCore 仍去校验
+    # usr\standalone\OS.dmg.root_hash，恢复镜像校验失败 → Err(0xE) → 卡 EXITBS:START。
+    # 装机阶段从恢复镜像启动，必须允许加载未经签名校验的 DMG。
+    if sec.get("DmgLoading") != "Any":
+        sec["DmgLoading"] = "Any"
+        changed.append("DmgLoading=Any")
 
     # 关键：固件 NVRAM 里若残留过 secure-boot-model=Default（以前用别的 EFI 启过），
     # boot.efi 会读它并覆盖 config 里的 Disabled —— 这是「config 明明改对了，
@@ -226,6 +226,12 @@ def _check_efi(build):
     # STAY-hackintosh 的 invariants() 只检查 config 引用的文件是否真在盘上、Lilu 顺序等，
     # 不绑定它自己的 OpenCore 发布版，可以安全用于 STAY EFI 引擎的 EFI。
     from STAY_usbboot.stayboot import validate  # noqa: PLC0415
+    # 写盘前先把 config 引用但盘上缺失的驱动从内置包补回去（HfsPlus / apfs_aligned
+    # 等来自 OcBinaryData，不在 OpenCore 本体包里，第三方 EFI 常缺）。补不回来的
+    # 仍由 invariants() 报错，不让坏 EFI 静默写进 U 盘。
+    restored = validate.restore_missing_drivers(root)
+    for name in restored:
+        print("  [补齐驱动] " + name, flush=True)
     fails = validate.invariants(root)
     if fails:
         raise usbwriter.UsbError("EFI 未通过文件校验：" + "；".join(fails[:6]))
