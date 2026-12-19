@@ -17,12 +17,12 @@ def _bundled_drivers():
     found = {}
     packages = [
         os.path.join(_ENGINE_ROOT, "Resources", "OcBinaryData-master.zip"),
-        os.path.join(_ENGINE_ROOT, "Resources", "OpenCore-1.0.8-RELEASE.zip"),
+        os.path.join(_ENGINE_ROOT, "Resources", "OpenCore-1.0.9-RELEASE.zip"),
     ]
     # 也认 assets/ 目录（部分打包版本把内置包放在这里）。
     packages += [
         os.path.join(_ENGINE_ROOT, "assets", "OcBinaryData-master.zip"),
-        os.path.join(_ENGINE_ROOT, "assets", "OpenCore-1.0.8-RELEASE.zip"),
+        os.path.join(_ENGINE_ROOT, "assets", "OpenCore-1.0.9-RELEASE.zip"),
     ]
     for package in packages:
         if not os.path.isfile(package):

@@ -286,6 +286,103 @@ public static class HardwareDetector
         {
             info.UefiBoot = false;
         }
+
+        // VT-x / AMD-V：Windows 运行时可从 CPUID 或 Hypervisor 状态推断。
+        // 这里用「Hypervisor 是否占用」反推：Hyper-V/VBS 开启时 VT-x 被 Windows 独占，
+        // 此时 macOS 里 VT-x 不可用 → 必须关。
+        try
+        {
+            using var hv = Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Control\Hypervisor");
+            info.HyperVEnabled = hv != null &&
+                (hv.GetValue("HypervisorEnabled") is int he && he == 1 ||
+                 hv.GetValue("HypervisorEnabled") is bool hb && hb);
+        }
+        catch { info.HyperVEnabled = null; }
+
+        // VBS（基于虚拟化的安全 / Core Isolation / HVCI）：占用 VT-x，装 macOS 需关。
+        try
+        {
+            using var vbs = Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Control\DeviceGuard");
+            info.VtdEnabled = null; // VT-d 无法在 Windows 运行时可靠读取，交给 BIOS 清单
+            var enableVbs = vbs?.GetValue("EnableVirtualizationBasedSecurity");
+            info.HyperVEnabled |= enableVbs is int ev && ev == 1;
+        }
+        catch { /* 读不到就保持上面的推断 */ }
+
+        // 组装 BIOS 检查清单。只有能读到且明确不合格的项才阻断，
+        // 读不到的项一律 Known=false，仅提示去 BIOS 确认，绝不误判为不合格。
+        var checks = new List<BiosCheck>();
+
+        checks.Add(new BiosCheck
+        {
+            Name = "UEFI 启动",
+            Known = true,
+            Ok = info.UefiBoot,
+            Blocking = true,
+            Current = info.UefiBoot ? "UEFI" : "Legacy BIOS",
+            Expected = "UEFI（Legacy 无法安装 macOS）",
+        });
+        checks.Add(new BiosCheck
+        {
+            Name = "Secure Boot",
+            Known = true,
+            Ok = !info.SecureBoot,
+            Blocking = true,
+            Current = info.SecureBoot ? "开启" : "关闭",
+            Expected = "关闭（OpenCore 驱动需加载）",
+        });
+        checks.Add(new BiosCheck
+        {
+            Name = info.CpuVendor == "AMD" ? "IOMMU / SVM" : "VT-x / VT-d",
+            Known = info.HyperVEnabled == true,
+            Ok = info.HyperVEnabled != true,
+            Blocking = true,
+            Current = info.HyperVEnabled == true ? "被 Hyper-V/VBS 占用"
+                    : info.HyperVEnabled == false ? "未被占用" : "需手动确认",
+            Expected = "BIOS 开启 VT-x/VT-d，Windows 关闭 Hyper-V 与内核隔离",
+        });
+        checks.Add(new BiosCheck
+        {
+            Name = "Hyper-V / 内核隔离",
+            Known = info.HyperVEnabled.HasValue,
+            Ok = info.HyperVEnabled != true,
+            Blocking = true,
+            Current = info.HyperVEnabled == true ? "开启（占用虚拟化）"
+                    : info.HyperVEnabled == false ? "关闭" : "需手动确认",
+            Expected = "关闭 Hyper-V、Windows Hypervisor Platform、内存完整性",
+        });
+        // 以下 Windows 运行时读不到，只给 BIOS 清单，不判不合格。
+        checks.Add(new BiosCheck
+        {
+            Name = "Above 4G Decoding",
+            Known = false,
+            Ok = true,
+            Blocking = false,
+            Current = "需手动确认",
+            Expected = info.DiscreetGpu != null ? "开启（独显机型必须）" : "建议开启",
+        });
+        checks.Add(new BiosCheck
+        {
+            Name = "CSM（兼容支持模块）",
+            Known = false,
+            Ok = true,
+            Blocking = false,
+            Current = "需手动确认",
+            Expected = "关闭（纯 UEFI）",
+        });
+        checks.Add(new BiosCheck
+        {
+            Name = "DVMT / iGPU 显存",
+            Known = false,
+            Ok = true,
+            Blocking = false,
+            Current = "需手动确认",
+            Expected = "核显机型若卡 EB.MM.AKM，调小 DVMT 显存",
+        });
+
+        info.BiosChecks = checks;
     }
 
     /// <summary>从型号名推断 Intel 代号 / 代际；AMD 返回 (0, 代号)。</summary>

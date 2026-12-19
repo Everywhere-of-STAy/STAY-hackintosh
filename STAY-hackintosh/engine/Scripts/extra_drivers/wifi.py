@@ -1,25 +1,22 @@
 #!/usr/bin/env python3
-"""STAY EFI 引擎之外的无线网卡 / 隔空投送驱动层（可选，不改上游一行代码、不自动改 EFI）。
+"""STAY EFI 引擎之外的无线网卡 / 隔空投送驱动层（可选，不改上游一行代码）。
 
-覆盖五个项目：
+覆盖六个项目：
 
     laobamac/SimpleBCM            Broadcom Wi-Fi（Sonoma 14 / Sequoia 15 / Tahoe 26 / GoldenGate 27）
     retropineaple/ForbiddenItlwm  Intel Wi-Fi 6/6E + AirDrop（Sonoma 14.8.9 / Sequoia 15.8.x / Tahoe 26.7.x）
     Kaixi2004/AirportIntel        Intel Wi-Fi + AirDrop（仅 Sonoma 14.8.9，基于 ForbiddenItlwm）
     FranciumOS-org/AirPort_RTW89  Realtek RTW89 Wi-Fi 6/6E/7 + AirDrop（Sequoia 15 / Tahoe 26）
+    souissiak1-maker/AirportRTW   Realtek RTW88 Wi-Fi 4/5 老卡（含 RTL8822CE；补齐 MateBook 13 锐龙版）
     Dino-VN/MtkWireless           MediaTek MT792x Wi-Fi + AirDrop（仅 Tahoe 26；R9000P 2022 的 MT7922）
 
-为什么这里不像 gpu_drivers 那样自动写 config.plist：
+本层做四件事：按硬件报告识别网卡、按 Darwin 版本挑对应驱动包（含 SHA-256）、
+给出与项目 README 一致的安装步骤和风险提示，并在用户在界面选中后由
+wifi_apply.py 把这些要求真正写进 EFI（Kernel→Add/Block、NVRAM、SecureBootModel）。
 
-    1. 这三个驱动都是"替换"STAY 引擎自己选好的 Wi-Fi kext（AirportItlwm / itlwm /
-       AirPortBrcmNIC-Tahoe / IOSkywalkFamily），不是补一张 STAY 引擎判为不支持的卡。
-       自动替换会推翻 STAY 引擎的 kext 依赖与冲突组判定，违背"EFI 照搬 STAY 引擎"的原则。
-    2. ForbiddenItlwm 每个 macOS build 用一份专属 kext，SimpleBCM 要删 Kernel Block、
-       禁用三条独立 Add；这些改动一旦和目标系统的 build 对不上就会开不了机。
-    3. 三个项目都明确要求先在 U 盘上用备份 EFI 测试，且不能在系统升级前保留启动参数。
-
-所以本层只做三件事：按硬件报告识别网卡、导出驱动包下载入口（含 SHA-256）、
-给出与项目 README 一致的手动安装步骤和版本对应。 EFI 全程仍由 STAY EFI 引擎原样生成。
+注入是有界的：只在 STAY 引擎已经生成的 EFI 上叠加网卡方案，改动前备份
+config.plist.pre-wifi；任一方案失败都不推翻引擎原 EFI。各项目都要求先在
+备份 EFI / U 盘上验证，升级系统前也要先撤掉对应启动参数。
 """
 
 import re
@@ -60,6 +57,7 @@ _REL_AIRPORT = ("https://github.com/Kaixi2004/AirportIntel/releases/download/"
                 "AirportIntel-V1.4-%E5%85%AC%E6%B5%8B%E7%89%88/")
 _REL_SIMPLE = "https://github.com/laobamac/SimpleBCM/releases/download/v1.2.1/"
 _REL_RTW89 = "https://github.com/FranciumOS-org/AirPort_RTW89/releases/download/v0.7.1-BETA/"
+_REL_RTW88 = "https://github.com/souissiak1-maker/AirportRTW/releases/download/V2.3.3/"
 _REL_MTK = "https://github.com/Dino-VN/MtkWireless/releases/download/v1.1.3/"
 
 DRIVERS = {
@@ -97,7 +95,7 @@ DRIVERS = {
         ),
         "note": "一个 kext 恢复 Sonoma 至 GoldenGate 27 的 Broadcom Wi-Fi；"
                 "2.0d2 起把驱动内嵌进 kext，无需改系统文件或重建内核集合。"
-                "本工具不自动改 EFI，请在备份 EFI 上按包内 fragment 手动合并。",
+                "选中后自动按上述要求注入 EFI，仍建议先在备份 EFI 上验证。",
     },
     "forbiddenitlwm": {
         "title": "ForbiddenItlwm · Intel Wi-Fi + 隔空投送",
@@ -251,7 +249,63 @@ DRIVERS = {
         ),
         "note": "从 Linux rtw89 移植的原生 Wi-Fi 驱动，Wi-Fi 菜单与系统设置都像真 Mac；"
                 "0.7.0 起带隔空投送与接力（作者实测 RTL8852BE + Tahoe 26.7.3 双向传输）。"
-                "是预览版，务必留一个能引导当前 EFI 的 U 盘。本工具不自动改 EFI，请用包内安装器。",
+                "是预览版，务必留一个能引导当前 EFI 的 U 盘。"
+                "选中后自动按上述要求注入 EFI（含 IOSkywalkFamily / IO80211FamilyLegacy / "
+                "AMFIPass 三个依赖 kext）。",
+    },
+    "airportrtw": {
+        "title": "AirportRTW · Realtek RTW88 Wi-Fi（Wi-Fi 4/5 老卡）",
+        "project": "https://github.com/souissiak1-maker/AirportRTW",
+        "vendor": "realtek",
+        # RTW88 系列（Wi-Fi 4/5）。和上面的 airportrtw89（Wi-Fi 6/7）是两套后端，
+        # 这里只放 RTW88 的 PCI ID；Realtek 有线卡同属 10EC，故严格白名单、不按名称兜底。
+        "ids": {
+            "C822", "C82F",              # RTL8822CE（MateBook 13 2020 锐龙版等）
+            "B822",                      # RTL8822BE
+            "C821", "B821",              # RTL8821CE
+            "8821",                      # RTL8821AE
+            "8812",                      # RTL8812AE
+            "8814",                      # RTL8814AE
+            "D723",                      # RTL8723DE
+        },
+        "name_hints": (),                # 故意为空：Realtek 只能认 PCI ID，名称兜底会误伤以太网
+        "tested": True,
+        "macos": "Sonoma 14 / Sequoia 15.2+ / Tahoe 26（Tahoe 为实验性原生前端）",
+        "packages": [
+            {
+                "name": "AirportRTW-Tahoe-Release.zip",
+                "url": _REL_RTW88 + "AirportRTW-Tahoe-Release.zip",
+                "sha256": "0ea85ab1558b9dbb61d8af1611fa8cad64bddbe2dcd732d92eb848801a737d93",
+                "macos": "Tahoe 26.x（实验性）", "primary": True,
+            },
+            {
+                "name": "AirportRTW-Sequoia-Release.zip",
+                "url": _REL_RTW88 + "AirportRTW-Sequoia-Release.zip",
+                "sha256": "c34945ff6558bfa226be5398a4e97b8677e4280a9351b65fbcebc355f1521099",
+                "macos": "Sequoia 15.2+", "primary": True,
+            },
+            {
+                "name": "AirportRTW-Sonoma14.4-Release.zip",
+                "url": _REL_RTW88 + "AirportRTW-Sonoma14.4-Release.zip",
+                "sha256": "f69f70e62b3c49ad782c8864829edf83836915bfaf57a3115708901c4d419c3a",
+                "macos": "Sonoma 14.4+", "primary": True,
+            },
+        ],
+        "install": (
+            "一个 AirportRTW.kext 内含 RTW88/RTW89 两套后端，按 PCI ID 自动选；"
+            "本条目只针对 RTW88 老卡（含 RTL8822CE），与 airportrtw89 二选一，别同时装",
+            "Kernel → Add 顺序：Lilu → AMFIPass → AirportRTW；"
+            "再把 Misc → Security → SecureBootModel 设为 Disabled",
+            "Sonoma 及更早：原生 AirPort 界面；Sequoia 15.2+ / Tahoe 26 走实验性原生前端。"
+            "按项目 README，全程只需 Lilu → AMFIPass → AirportRTW，不需要 OCLP 旧 Wi-Fi 栈，"
+            "也不需要额外 Block 规则（与 airportrtw89 不同），SecureBootModel 必须 Disabled",
+            "仅 PCIe 卡；USB/SDIO 版不支持。隔空投送/AWDL 在旧卡上不保证可用。"
+            "Tahoe 属实验性，务必留一个能引导当前 EFI 的 U 盘",
+        ),
+        "note": "补上项目原先缺失的 RTW88（Wi-Fi 4/5）老卡支持——"
+                "MateBook 13 2020 锐龙版的 RTL8822CE（10EC-C822）此前在网卡驱动页无任何方案。"
+                "由 Linux rtw88 移植，系统 Wi-Fi 菜单原生可用；"
+                "同门的 Feixiao 仓库已下线，故选用仍在维护的 AirportRTW。选中后自动按上述要求注入 EFI。",
     },
     "mtkwireless": {
         "title": "MtkWireless · MediaTek MT792x Wi-Fi + 隔空投送",
@@ -277,8 +331,9 @@ DRIVERS = {
         ],
         "install": (
             "把包内 MtkWirelessWifi.kext 与 MtkWirelessBT.kext 放进 EFI/OC/Kexts，"
-            "在 Kernel → Add 各加一条（MinKernel 25.0.0 / MaxKernel 25.99.99）；"
-            "该驱动不需要 Lilu",
+            "Kernel → Add 顺序必须是 Lilu → BlueToolFixup（MinKernel 21.0.0）→ "
+            "MtkWirelessWifi（MinKernel 25.0.0 / MaxKernel 25.99.99）→ MtkWirelessBT；"
+            "Wi-Fi 本身不需要 Lilu，蓝牙 kext 才依赖 Lilu + BlueToolFixup",
             "必须移除其它 Wi-Fi kext：itlwm / AirportItlwm / SimpleBCM / AirPort_RTW89 "
             "以及任何禁用 Wi-Fi 设备的 SSDT，同一张卡只能有一套驱动",
             "原生 Wi-Fi 菜单、隔空投送、接力均可用；默认开 AWDL。"
@@ -289,7 +344,7 @@ DRIVERS = {
         "note": "从 Linux MediaTek 驱动移植的原生 Wi-Fi 方案，系统设置与 Wi-Fi 菜单像真 Mac；"
                 "v1.1.3 修复了 MT7922 的 deaf-RX、S3 睡眠掉电恢复与隔空投送稳定性。"
                 "仅支持 Tahoe 26，且 GitHub 仓库明确不支持 macOS 27。"
-                "本工具不自动改 EFI，请按上面步骤手动装，并留一个能引导当前 EFI 的 U 盘。",
+                "选中后自动按上面步骤注入 EFI，并留一个能引导当前 EFI 的 U 盘。",
     },
 }
 
@@ -328,7 +383,13 @@ def detect(hardware_report):
         if not isinstance(props, dict):
             continue
         low = str(name).lower()
-        if any(bad.lower() in low for bad in _NOT_WIFI):
+        # "Wireless LAN" 是 Wi-Fi 的标准叫法，里面含 "lan"；旧逻辑只要名字里
+        # 有 "lan" 就当以太网排除，把 RTL8822CE 的 "Realtek 8822CE Wireless LAN
+        # 802.11ac PCI-E NIC" 误杀。真实机器上报的正是这个名字。改为：明确的
+        # Wi-Fi 特征词（wireless / wi-fi / wifi / 802.11）优先，命中则跳过
+        # "lan" 这一条排除词；其它以太网关键词（ethernet/gbe/rtl8111…）照常排除。
+        is_wifi = any(k in low for k in ("wireless", "wi-fi", "wifi", "802.11"))
+        if any(bad.lower() in low for bad in _NOT_WIFI if not (bad.lower() == "lan" and is_wifi)):
             continue
         cards.append((name, _vendor(name, props.get("Device ID")), _pid(props.get("Device ID")), low))
 
@@ -347,13 +408,30 @@ def detect(hardware_report):
     return found
 
 
+def macos_major(macos):
+    """把引擎传入的 Darwin 版本换成 macOS 营销主版本（两者都能接受）。
+
+    STAY 引擎全程用 Darwin 版本：25=Tahoe 26、24=Sequoia 15、23=Sonoma 14、
+    26=GoldenGate 27。之前这里直接取第一段拿去对比 26/15/14，导致 Tahoe
+    的 25.99.99 一个包都选不中（Intel / RTW88 / MTK 全部静默失效）。
+    界面偶尔也会直接传营销版本，故两种格式都兼容。
+    """
+    text = str(macos or "").strip()
+    parts = text.split(".")
+    if not parts or not parts[0].isdigit():
+        return ""
+    value = int(parts[0])
+    second = parts[1] if len(parts) > 1 else ""
+    # 引擎传 Darwin（25.99.99 / 24.0.0）；测试与界面偶尔传营销版（26.7.3 / 26.2）。
+    # 引擎选大版本时会把次要版本填 99，这是最可靠的判别位。
+    if second == "99" or 17 <= value <= 25:
+        return {22: "13", 23: "14", 24: "15", 25: "26", 26: "27"}.get(value, "")
+    return str(value) if str(value) in ("13", "14", "15", "26", "27") else ""
+
+
 def recommend_packages(detected, macos):
     """按目标 macOS 主版本挑出该用的那组包（主 kext + 配套 BTLEAdvFixup）。"""
-    major = ""
-    try:
-        major = str(macos).split(".")[0]
-    except (TypeError, ValueError):
-        pass
+    major = macos_major(macos)
 
     recommended = {}
     for key in detected:
@@ -369,6 +447,14 @@ def recommend_packages(detected, macos):
                     wanted.append(package["name"])
             elif key == "airportintel" and str(major) == "14":
                 wanted.append(package["name"])
+            elif key == "airportrtw":
+                # RTW88 老卡按 macOS 主版本挑专属包（和 ForbiddenItlwm 同策略）
+                if str(major) == "26" and "Tahoe" in tag:
+                    wanted.append(package["name"])
+                elif str(major) == "15" and "Sequoia" in tag:
+                    wanted.append(package["name"])
+                elif str(major) == "14" and "Sonoma" in tag:
+                    wanted.append(package["name"])
             elif key == "mtkwireless" and str(major) == "26":
                 wanted.append(package["name"])
             elif key in ("simplebcm", "airportrtw89"):

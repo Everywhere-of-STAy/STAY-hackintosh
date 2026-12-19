@@ -389,7 +389,7 @@ def export_config_model(result, state, options, log):
         model = {
             "format": "STAY-hackintosh/configModel/1",
             "generator": "STAY EFI 引擎",
-            "version": str(result.get("opencore_version") or "1.0.8"),
+            "version": str(result.get("opencore_version") or "1.0.9"),
             "macos": str(result.get("macos_version") or ""),
             "macos_name": str(result.get("macos_name") or ""),
             "smbios": str(result.get("smbios") or ""),
@@ -1237,7 +1237,7 @@ def run(args):
                 oc_ver = ver_m.group(1) if ver_m else ""
                 result["opencore_version"] = oc_ver
                 result["opencore_build"] = ""
-                log("OpenCore    : {}（acidanthera 官方稳定版）".format(oc_ver or "1.0.8"))
+                log("OpenCore    : {}（OpCore-Simplify 作者维护的 1.0.9 构建）".format(oc_ver or "1.0.9"))
         except Exception:
             pass
 

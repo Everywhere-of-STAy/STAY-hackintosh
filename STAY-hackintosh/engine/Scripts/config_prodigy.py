@@ -575,7 +575,12 @@ class ConfigProdigy:
         boot_args = [
             "-v",
             "debug=0x100",
-            "keepsyms=1"
+            "keepsyms=1",
+            # 跳过 boot.efi 的机型兼容性校验：当生成的 SMBIOS 机型与所装 macOS
+            # 版本不匹配时（典型如老机型装 Tahoe），boot.efi 会直接甩出 🚫
+            # 禁止符号并拒载系统卷。该参数对真实 Mac 无害（机型本就兼容时跳过
+            # 检查不影响启动），故无条件加入，覆盖所有机型/版本组合。
+            "-no_compat_check"
         ]
 
         if needs_oclp and self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("25.0.0"):

@@ -56,6 +56,9 @@ _REAL_AUDIO_VENDORS = frozenset((
 ))
 
 # 物理 NVMe SSD 常见 vendor（名字不含 NVMe 字样时按厂商放行，macOS 自带 IONVMeFamily）
+# 注意：这里只放「macOS 自带 IONVMeFamily 即可驱动」的厂商，凡是真不支持的盘
+# （Optane / 2200S 等）由 UNSUPPORTED_NVME_SSD_IDS 精确点名，不在此表放行。
+# vendors 务必覆盖常见 OEM SSD：缺一个就会让「名字里没有 nvme」的盘被误判 unsupported。
 _NVME_SSD_VENDORS = frozenset((
     "144D",  # Samsung (PM981/970 EVO…)
     "15B7",  # Western Digital / SanDisk
@@ -64,6 +67,16 @@ _NVME_SSD_VENDORS = frozenset((
     "1E4B",  # Phison (OEM NVMe)
     "1987",  # Phison
     "126F",  # Silicon Motion
+    "1344",  # Micron / Crucial（2200S 之外的盘均原生支持，2200S 由黑名单精确点名）
+    "9E1A",  # Micron (alternate OEM ID)
+    "1179",  # Toshiba
+    "1E2E",  # Phison
+    "1CC1",  # Phison
+    "1B4B",  # Marvell
+    "2646",  # Kingston
+    "0951",  # Kingston
+    "C0A9",  # ADATA
+    "10EC",  # Realtek (OEM NVMe bridge，少数机型)
 ))
 
 

@@ -28,7 +28,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESOURCES = os.path.join(os.path.dirname(HERE), "assets")
-OC_ZIP_NAME = "OpenCore-1.0.8-RELEASE.zip"
+OC_ZIP_NAME = "OpenCore-1.0.9-RELEASE.zip"
 IASL_NAME = "iasl.exe"
 ACPIDUMP_NAME = "acpidump.exe"
 

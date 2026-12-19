@@ -147,7 +147,15 @@ class CompatibilityChecker:
             navi_requires_developer_mode = False
 
             if "Intel" in gpu_manufacturer:
-                if device_id in gpu_data.WhateverXeDeviceIDs:
+                if device_id in gpu_data.IntelXeLPGDeviceIDs:
+                    # Core Ultra 核显（Xe-LPG / Xe2 / Xe3，如 Y9000P 2025 的 275HX/7D67）：
+                    # Apple 无原生驱动，WEX(WhateverXe) 官方明确不支持 Xe-LPG 及之后，
+                    # WhateverGreen 也无加速能力。但机器能装 macOS 进桌面（固件基础显示），
+                    # 不能判 (None,None) 中止安装——那是 2024+ 新机型的系统性误判。
+                    # 加速只走实验性 WTLIntelGfx/XeGfx（作者声明有 kernel panic 风险），
+                    # 提示在系统内驱动页给出，判定层这里给"基础显示可装"的宽松区间。
+                    min_version = "20.0.0"
+                elif device_id in gpu_data.WhateverXeDeviceIDs:
                     min_version = "20.0.0"
                 elif device_id in gpu_data.IntelGPUDeviceIDs["Iron Lake"] and self.hardware_report.get("Motherboard").get("Platform") != "Desktop":
                     max_version = "17.99.99"

@@ -438,12 +438,32 @@ IntelGPUDeviceIDs = {
     'Nova Lake-P': {'D750', 'D751', 'D752', 'D753', 'D754', 'D755', 'D756', 'D757', 'D75F'},
 }
 
+# Intel Xe-LP 核显（Tiger Lake → Raptor Lake）没有 Apple 原生驱动，走 WhateverXe
+# （b00t0x/WEX）实验性 root patch。WEX 官方明确声明「No support planned: Xe-LPG
+# (Meteor Lake) / Xe2 and later」，所以 Core Ultra 的 Arc 核显（Meteor 7D55、
+# Arrow 7D67/7D51、Lunar 6420）绝不能塞进这里——装了 WEX 也无加速，是无效 kext。
+# Core Ultra 的正确路线见 compatibility_checker 的 Xe-LPG 分支（基础显示 + 指引
+# WTLIntelGfx 实验驱动），不要往本集合加 Core Ultra 代际。
 WhateverXeDeviceIDs = set().union(*(
     IntelGPUDeviceIDs[codename]
     for codename in (
         "Tiger Lake",
         "Alder Lake-P", "Alder Lake-N", "Twin Lake", "Alder Lake-S",
         "Raptor Lake-P", "Raptor Lake-U", "Raptor Lake-S",
+    )
+))
+
+# Core Ultra 及更新的 Intel 核显（Xe-LPG / Xe2 / Xe3）。Apple 无原生驱动，
+# WEX（WhateverXe）官方明确不支持 Xe-LPG 及之后，WhateverGreen 也无加速能力。
+# 这些卡能装 macOS 并进桌面（固件基础显示，无加速）；加速只有实验性
+# WTLIntelGfx/XeGfx（把 Linux i915 搬进 XNU，作者声明有 kernel panic 风险）。
+# 判定层据此放行"基础显示可装"、给出正确指引，绝不能判 (None,None) 中止安装。
+IntelXeLPGDeviceIDs = set().union(*(
+    IntelGPUDeviceIDs[codename]
+    for codename in (
+        "Meteor Lake", "Arrow Lake-U", "Arrow Lake-S", "Arrow Lake-H",
+        "Lunar Lake", "Battlemage", "Panther Lake", "Wildcat Lake",
+        "Nova Lake-S", "Nova Lake-P", "Crescent Island",
     )
 ))
 
@@ -1029,7 +1049,12 @@ IntelWiFiIDs = [
     "8086-7F70",
     "8086-9DF0",
     "8086-A0F0",
-    "8086-A370"
+    "8086-A370",
+    # Wi-Fi 7（BE 系列）：8086-272B = BE200（Y9000P 2025 / 天选 5 / 暗影精灵 10 等
+    # Core Ultra 机型原装）。itlwm/ForbiddenItlwm 已支持 272B，缺此 ID 会让网卡被判
+    # Unsupported 并中止安装。
+    "8086-272B",  # BE200
+    "8086-272C",  # BE200 变体
 ]
 
 rtw88WiFiIDs = [
@@ -6229,7 +6254,7 @@ kext_index_by_name = {kext.name: index for index, kext in enumerate(kexts)}
 # ==================== 模块名兼容别名 ====================
 cpu_data = _types.SimpleNamespace(AMDCPUGenerations=AMDCPUGenerations, IntelCPUGenerations=IntelCPUGenerations)
 chipset_data = _types.SimpleNamespace(IntelChipsets=IntelChipsets, AMDChipsets=AMDChipsets)
-gpu_data = _types.SimpleNamespace(AMDCodenames=AMDCodenames, IntelGPUDeviceIDs=IntelGPUDeviceIDs, WhateverXeDeviceIDs=WhateverXeDeviceIDs, NvidiaSupportedDeviceIDs=NvidiaSupportedDeviceIDs)
+gpu_data = _types.SimpleNamespace(AMDCodenames=AMDCodenames, IntelGPUDeviceIDs=IntelGPUDeviceIDs, WhateverXeDeviceIDs=WhateverXeDeviceIDs, IntelXeLPGDeviceIDs=IntelXeLPGDeviceIDs, NvidiaSupportedDeviceIDs=NvidiaSupportedDeviceIDs)
 pci_data = _types.SimpleNamespace(AtherosBluetoothIDs=AtherosBluetoothIDs, BroadcomBluetoothIDs=BroadcomBluetoothIDs, IntelBluetoothIDs=IntelBluetoothIDs, RealtekBluetoothIDs=RealtekBluetoothIDs, BluetoothIDs=BluetoothIDs, InputIDs=InputIDs, AtherosWiFiIDs=AtherosWiFiIDs, BroadcomWiFiIDs=BroadcomWiFiIDs, IntelWiFiIDs=IntelWiFiIDs, rtw88WiFiIDs=rtw88WiFiIDs, rtw89WiFiIDs=rtw89WiFiIDs, MediaTekWiFiIDs=MediaTekWiFiIDs, WirelessCardIDs=WirelessCardIDs, AppleIGBIDs=AppleIGBIDs, AquantiaAqtionIDs=AquantiaAqtionIDs, AtherosE2200IDs=AtherosE2200IDs, BroadcomBCM57XXIDs=BroadcomBCM57XXIDs, IntelI22XIDs=IntelI22XIDs, IntelMausiIDs=IntelMausiIDs, IntelX500IDs=IntelX500IDs, RealtekRTL8100IDs=RealtekRTL8100IDs, RealtekRTL8111IDs=RealtekRTL8111IDs, RealtekRTL8125IDs=RealtekRTL8125IDs, RealtekRTL812xIDs=RealtekRTL812xIDs, EthernetIDs=EthernetIDs, WirelessUSBIDs=WirelessUSBIDs, RealtekCardReaderIDs=RealtekCardReaderIDs, UnsupportedUSBControllerIDs=UnsupportedUSBControllerIDs, UnsupportedSATAControllerIDs=UnsupportedSATAControllerIDs, IntelVMDIDs=IntelVMDIDs, UnsupportedNVMeSSDIDs=UnsupportedNVMeSSDIDs, SpoofGPUIDs=SpoofGPUIDs, IntelSSTIDs=IntelSSTIDs, ChromebookIDs=ChromebookIDs, ThinkPadTWX30IDs=ThinkPadTWX30IDs, YogaHIDs=YogaHIDs)
 codec_layouts = _types.SimpleNamespace(Layout=Layout, data=data)
 acpi_patch_data = _types.SimpleNamespace(PatchInfo=PatchInfo, patches=patches)

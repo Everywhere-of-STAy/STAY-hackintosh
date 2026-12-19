@@ -94,6 +94,52 @@ public sealed partial class MainWindow
             Row("网卡", n.Name + (n.Keystring != null ? $"（{n.Keystring}）" : ""));
 
         Row("启动模式", hw.UefiBoot ? (hw.SecureBoot ? "UEFI（Secure Boot 开启）" : "UEFI") : "Legacy BIOS");
+
+        // ── BIOS 设置检测：卡 EXITBS:START / EB.MM.AKM 的主要成因 ──────────
+        var biosHead = new TextBlock
+        {
+            Text = LocalizationService.L("BIOS 设置检测"),
+            FontSize = 14,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Margin = new Thickness(0, 12, 0, 4)
+        };
+        HwPanel.Children.Add(biosHead);
+
+        if (hw.BiosHasBlocking)
+        {
+            HwPanel.Children.Add(new TextBlock
+            {
+                Text = LocalizationService.L("✖ 有 BIOS 设置不合格，可能导致卡在启动（EXITBS / EB.MM.AKM）"),
+                Foreground = new SolidColorBrush(Microsoft.UI.Colors.OrangeRed),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+        }
+
+        foreach (var c in hw.BiosChecks)
+        {
+            // ✔ 合格 / ✖ 不合格 / ? 需手动确认（Windows 读不到 BIOS 项）
+            string mark = !c.Known ? "?" : (c.Ok ? "✔" : "✖");
+            var color = !c.Known ? Microsoft.UI.Colors.Gray
+                      : (c.Ok ? Microsoft.UI.Colors.SeaGreen : Microsoft.UI.Colors.OrangeRed);
+            var line = new TextBlock
+            {
+                Text = $"{mark} {c.Name}：{c.Current}　→　{c.Expected}",
+                Foreground = new SolidColorBrush(color),
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
+                Margin = new Thickness(0, 2, 0, 2)
+            };
+            HwPanel.Children.Add(line);
+        }
+
+        HwPanel.Children.Add(new TextBlock
+        {
+            Text = LocalizationService.L("标「?」的项 Windows 无法读取，请在开机进 BIOS 时按右侧要求确认。"),
+            Foreground = SecondaryTextBrushEx,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 0)
+        });
     }
 
     // ── 2. 兼容性判定 ─────────────────────────────
