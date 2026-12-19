@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace StayHackintosh.Services;
 
@@ -27,6 +29,7 @@ internal static class Win32FolderPicker
     }
 
     private const int S_OK = 0;
+    private const int S_FALSE = 1;
 
     [ComImport, Guid("D57C718C-DE2D-49E4-8C05-1E9F62D27DF5"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IFileOpenDialog
@@ -88,6 +91,32 @@ internal static class Win32FolderPicker
         ref Guid riid, out IFileOpenDialog ppv);
 
     /// <summary>
+    /// 在专用 STA 线程上弹出文件夹对话框（异步）。
+    /// 关键：IFileOpenDialog 必须在 STA 里创建。以前调用方用 Task.Run（线程池默认 MTA），
+    /// CoInitializeEx(STA) 可能返回 RPC_E_CHANGED_MODE，对话框静默不弹；这里显式开一条
+    /// 全新线程并 SetApartmentState(STA)，保证 COM 初始化从干净状态开始。
+    /// </summary>
+    internal static Task<(bool shown, string? path)> TryPickStaAsync(
+        IntPtr hwndParent, string? initialPath = null)
+    {
+        var tcs = new TaskCompletionSource<(bool, string?)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try { tcs.TrySetResult(TryPick(hwndParent, initialPath)); }
+            catch (Exception ex)
+            {
+                AppThemeService.WriteDiag("PickFolder STA thread: " + ex);
+                tcs.TrySetResult((false, null));
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+        return tcs.Task;
+    }
+
+    /// <summary>
     /// 弹出文件夹选择对话框。
     /// shown=true 表示对话框成功弹出（此时 path=null 代表用户主动取消，不应再弹后备框）；
     /// shown=false 表示对话框压根没弹出来（应回退到 WinRT FolderPicker）。
@@ -103,6 +132,9 @@ internal static class Win32FolderPicker
         // STA（CoInitializeEx 返回 RPC_E_CHANGED_MODE）则不重复释放。
         int coInitHr = CoInitializeEx(IntPtr.Zero, COINIT_APARTMENTTHREADED);
         bool ownsApartment = coInitHr == S_OK;
+        // 线程已是 MTA（RPC_E_CHANGED_MODE）时，IFileOpenDialog 在此线程上会静默失败、
+        // 对话框根本不弹。直接放弃，让调用方走后备，而不是带着坏 apartment 硬建 COM。
+        if (coInitHr != S_OK && coInitHr != S_FALSE) return (false, null);
         try
         {
             var iid = IID_IFileOpenDialog;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using StayHackintosh.Services;
@@ -114,6 +115,12 @@ public sealed partial class MainWindow
     private static string? Verdict(string line)
     {
         var s = line ?? "";
+        // USB 定制/探测等页面的终态用 ✓ / ✗ 标记（如"✓ 成功。""✓ 完成：N 个控制器"）。
+        // 以前不识别这些，进度条永不锁定；最后一句"下一步：把 EFI 拷到 U 盘"又被
+        // ShortStage 误判成"正在写入启动盘"，界面就此冻结在错误文字上。
+        if (s.StartsWith("✓", StringComparison.Ordinal)) return "done";
+        if (s.StartsWith("✗", StringComparison.Ordinal)) return "failed";
+
         if (s.Contains("================ 完成", StringComparison.Ordinal) ||
             s.Contains("EFI 目录：", StringComparison.Ordinal) ||
             s.Contains("全部通过", StringComparison.Ordinal) ||
@@ -138,6 +145,11 @@ public sealed partial class MainWindow
     private static string? ShortStage(string line)
     {
         var s = line ?? "";
+        // 引导性提示不是进度阶段。定制 USB 成功后那句"下一步：把 EFI 拷到 U 盘…"
+        // 含"U 盘"，会被下面的分支误判成"正在写入启动盘"，把界面冻在错误文字上。
+        if (s.Contains("下一步", StringComparison.Ordinal) ||
+            s.StartsWith("✓", StringComparison.Ordinal) ||
+            s.StartsWith("✗", StringComparison.Ordinal)) return null;
         // 顺序：下载/校验进行中优先，避免"[下载完成] CPUFriend"被误判成睿频阶段。
         if (s.Contains("整理引导程序", StringComparison.Ordinal) ||
             s.Contains("准备引导", StringComparison.Ordinal) ||
@@ -214,5 +226,72 @@ public sealed partial class MainWindow
         if (s.Contains("报告", StringComparison.Ordinal) ||
             s.Contains("SMBIOS", StringComparison.OrdinalIgnoreCase)) return 10;
         return null;
+    }
+
+    // ===== 进度条日志展开 =====
+    // 每个进度条旁边都有一个「查看日志」按钮（有日志时才出现），点开后在原位展开
+    // 可滚动、可选中复制的等宽日志面板；再次点击收起。日志仍写入原有的隐藏
+    // TextBlock，不影响 AppendProgress 的状态机。
+    private readonly Dictionary<Button, (FrameworkElement Panel, ScrollViewer Scroll)> _progressLogHosts = new();
+
+    private void InitProgressLogs()
+    {
+        RegisterProgressLog(BuildLogToggle, BuildLogPanel, BuildLogText, BuildLogScroll);
+        RegisterProgressLog(SysDriverLogToggle, SysDriverLogPanel, SysDriverLogText, SysDriverLogScroll);
+        RegisterProgressLog(UsbLogToggle, UsbLogPanel, UsbLogText, UsbLogScroll);
+        RegisterProgressLog(SsdtLogToggle, SsdtLogPanel, SsdtLogText, SsdtLogScroll);
+        RegisterProgressLog(ThemeLogToggle, ThemeLogPanel, ThemeLogText, ThemeLogScroll);
+        RegisterProgressLog(RepoLogToggle, RepoLogPanel, RepoLogText, RepoLogScroll);
+        RegisterProgressLog(StickLogToggle, StickLogPanel, StickLogText, StickLogScroll);
+    }
+
+    private void RegisterProgressLog(Button button, FrameworkElement panel, TextBlock log, ScrollViewer scroll)
+    {
+        _progressLogHosts[button] = (panel, scroll);
+        log.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+        {
+            bool hasLog = !string.IsNullOrEmpty(log.Text);
+            if (!hasLog)
+            {
+                // 新一轮任务清空日志时自动收起，保持「有日志才可展开」
+                panel.Visibility = Visibility.Collapsed;
+                SetLogChevron(button, false);
+            }
+            button.Visibility = hasLog ? Visibility.Visible : Visibility.Collapsed;
+            if (hasLog && panel.Visibility == Visibility.Visible)
+                AutoScrollLog(scroll);
+        });
+    }
+
+    private void ProgressLogToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || !_progressLogHosts.TryGetValue(button, out var host)) return;
+        bool open = host.Panel.Visibility != Visibility.Visible;
+        host.Panel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        SetLogChevron(button, open);
+        if (open) AutoScrollLog(host.Scroll);
+    }
+
+    private void AutoScrollLog(ScrollViewer scroll)
+    {
+        // 等新文本完成布局后再滚到底部
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (scroll.Visibility == Visibility.Visible)
+                scroll.ChangeView(null, scroll.ScrollableHeight, null, true);
+        });
+    }
+
+    private static void SetLogChevron(Button button, bool open)
+    {
+        if (button.Content is not StackPanel panel) return;
+        foreach (var child in panel.Children)
+        {
+            if (child is FontIcon icon)
+            {
+                icon.Glyph = open ? "\uE70E" : "\uE70D";
+                break;
+            }
+        }
     }
 }

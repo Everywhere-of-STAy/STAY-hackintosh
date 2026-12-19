@@ -23,6 +23,18 @@ GiB = 1 << 30
 MIN_DISK = 2 * GiB
 MAX_DISK = 256 * GiB
 PART_CAP = 16 * GiB
+# 可移动盘的总线类型。USB 盒装的固态移动硬盘走 UASP 协议时，Windows 的 Get-Disk
+# 常把 BusType 报成 SCSI 而不是 USB（机械移动硬盘多报 USB）。旧版只认 USB，
+# 导致固态移动硬盘在界面被隐藏、写盘时被拒。这里把 SCSI 一并按可移动盘处理；
+# 真正的安全线是 IsSystem/IsBoot（内置系统盘/启动盘）与界面二次确认，见 eligible()。
+REMOVABLE_BUSES = frozenset(("USB", "SCSI"))
+# PowerShell 里对应的判定表达式（Get-Disk 的 BusType 是文本，大小写不敏感）。
+PS_REMOVABLE_BUS = "@('USB','SCSI')"
+
+
+def is_removable_bus(bus):
+    """这块盘的总线看起来是不是可移动盘（U 盘 / 移动硬盘 / SSD+USB 盒）。"""
+    return str(bus or "").strip().upper() in REMOVABLE_BUSES
 BASIC_DATA = "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}"
 # U 盘卷标：显示为 installmacos，而不是 STAY-hackintosh。
 LABEL = "installmacos"
@@ -219,10 +231,14 @@ if ($espKnown) { $boot += $espDisk }
         if not isinstance(w, dict) or w.get("Index") is None:
             continue
         pnp = (w.get("PNPDeviceID") or "").strip()
-        usb = (w.get("InterfaceType") or "").upper() == "USB" or pnp.upper().startswith("USBSTOR\\")
+        itype = (w.get("InterfaceType") or "").upper()
+        # UASP 固态移动硬盘 InterfaceType 可能是 SCSI，但 PNPDeviceID 仍是 USBSTOR\ 或 USB\ 开头。
+        usb = itype == "USB" or pnp.upper().startswith("USBSTOR\\") or pnp.upper().startswith("USB\\")
+        # 归入可移动盘总线：报 USB 的保持 USB；报 SCSI 但物理是 USB 的也当可移动盘。
+        bus = "USB" if usb else (itype or "unknown")
         disks.append({"Number": int(w["Index"]), "FriendlyName": (w.get("Model") or "").strip(),
                       "SerialNumber": (w.get("SerialNumber") or "").strip(), "UniqueId": pnp,
-                      "BusType": "USB" if usb else (w.get("InterfaceType") or "unknown"), "Size": int(w.get("Size") or 0),
+                      "BusType": bus, "Size": int(w.get("Size") or 0),
                       "IsBoot": bool(w.get("IsBoot")), "IsSystem": bool(w.get("IsSystem")), "IsOffline": False,
                       "IsReadOnly": False, "PartitionStyle": "unknown", "Via": "Win32_DiskDrive"})
     return disks
@@ -283,8 +299,10 @@ def _log_powershell_context():
 def eligible(disk, allow_large=False):
     """Returns (ok, reasons): every reason this disk can't be erased, worded for the user."""
     why = []
-    if disk.get("BusType") != "USB":
-        why.append(f"not a USB disk (bus: {disk.get('BusType')})")
+    # 只认 USB 会把走 UASP 的固态移动硬盘（BusType=SCSI）判成"不是 USB 盘"而拒绝。
+    # 放宽到 USB/SCSI；内置系统盘/启动盘仍由下面的 IsBoot/IsSystem 硬拦。
+    if not is_removable_bus(disk.get("BusType")):
+        why.append(f"not a removable disk (bus: {disk.get('BusType')})")
     if disk.get("IsBoot"):
         why.append("this is the disk the computer booted from")
     if disk.get("IsSystem"):
@@ -326,7 +344,7 @@ def same_stick_ps(disk):
     return f"""$sn = {_q((disk.get('SerialNumber') or '').strip())}
 $same = (($d.SerialNumber + '').Trim() -eq $sn)
 if (-not $same) {{
-  $twins = @(Get-Disk -ErrorAction SilentlyContinue | Where-Object {{ $_.BusType -eq 'USB' -and $_.Size -eq {size} -and $_.FriendlyName -eq {_q(disk.get('FriendlyName'))} }})
+  $twins = @(Get-Disk -ErrorAction SilentlyContinue | Where-Object {{ $_.BusType -in {PS_REMOVABLE_BUS} -and $_.Size -eq {size} -and $_.FriendlyName -eq {_q(disk.get('FriendlyName'))} }})
   $named = @(Get-Disk -ErrorAction SilentlyContinue | Where-Object {{ $sn -and (($_.SerialNumber + '').Trim() -eq $sn) }})
   $same = ($twins.Count -eq 1 -and $twins[0].Number -eq {n} -and $named.Count -eq 0)
 }}
@@ -343,8 +361,8 @@ def format_script(disk):
     return f"""$ErrorActionPreference = 'Stop'
 $d = Get-Disk -Number {n}
 {same_stick_ps(disk)}if (-not $same -or $d.Size -ne {size} -or
-    $d.FriendlyName -ne {_q(disk.get('FriendlyName'))} -or $d.BusType -ne 'USB' -or $d.IsBoot -or $d.IsSystem) {{
-  throw 'STAY-hackintosh: disk {n} is not the USB stick you picked any more. Nothing was erased.'
+    $d.FriendlyName -ne {_q(disk.get('FriendlyName'))} -or $d.BusType -notin {PS_REMOVABLE_BUS} -or $d.IsBoot -or $d.IsSystem) {{
+  throw 'STAY-hackintosh: disk {n} is not the removable stick you picked any more. Nothing was erased.'
 }}
 if ($d.PartitionStyle -ne 'RAW') {{ Clear-Disk -Number {n} -RemoveData -RemoveOEM -Confirm:$false }}
 # Some USB controllers (e.g. SMI) ignore Clear-Disk's table reset: the partition table is empty but the
@@ -385,8 +403,8 @@ def check_script(disk, erase_os=False):
 $d = Get-Disk -Number {n} -ErrorAction SilentlyContinue
 if (-not $d) {{ throw 'STAY-hackintosh: disk {n} is not attached any more (Windows renumbered the stick). Nothing was erased. Press Refresh, pick the stick again and write.' }}
 {same_stick_ps(disk)}if (-not $same -or $d.Size -ne {size} -or
-    $d.FriendlyName -ne {_q(disk.get('FriendlyName'))} -or $d.BusType -ne 'USB' -or $d.IsBoot -or $d.IsSystem) {{
-  throw 'STAY-hackintosh: disk {n} is not the USB stick you picked any more. Nothing was erased.'
+    $d.FriendlyName -ne {_q(disk.get('FriendlyName'))} -or $d.BusType -notin {PS_REMOVABLE_BUS} -or $d.IsBoot -or $d.IsSystem) {{
+  throw 'STAY-hackintosh: disk {n} is not the removable stick you picked any more. Nothing was erased.'
 }}
 """ + ("" if erase_os else f"""$os = @(Get-Partition -DiskNumber {n} -ErrorAction SilentlyContinue | Where-Object {{ $_.GptType -in {OS_TYPES} }})
 if ($os.Count) {{
@@ -411,7 +429,7 @@ if (-not $d.Count) {{ throw 'STAY-hackintosh: disk {n} is not attached any more 
 $d = $d[0]
 $sysd = $env:SystemDrive
 $sys = @(Get-WmiObject -Query "ASSOCIATORS OF {{Win32_LogicalDisk.DeviceID='$sysd'}} WHERE AssocClass=Win32_LogicalDiskToPartition" | ForEach-Object {{ $_.DiskIndex }})
-$usb = ($d.InterfaceType -eq 'USB') -or (($d.PNPDeviceID + '') -like 'USBSTOR\\*')
+$usb = ($d.InterfaceType -in @('USB','SCSI')) -or (($d.PNPDeviceID + '') -like 'USBSTOR\\*') -or (($d.PNPDeviceID + '') -like 'USB\\*')
 $bootHere = if ($espKnown) {{ $espDisk -eq {n} }} else {{ @(Get-WmiObject -Class Win32_DiskPartition | Where-Object {{ $_.BootPartition -and $_.DiskIndex -eq {n} }}).Count -gt 0 }}
 if ([int64]$d.Size -ne {size} -or ($d.Model + '').Trim() -ne {_q(disk.get('FriendlyName'))} -or
     ($d.SerialNumber + '').Trim() -ne {_q((disk.get('SerialNumber') or '').strip())} -or -not $usb -or
@@ -460,7 +478,7 @@ def current_number(disk):
     out = _ps(f"""$sn = {_q((disk.get('SerialNumber') or '').strip())}; $sz = {int(disk['Size'])}; $fn = {_q(disk.get('FriendlyName'))}
 $all = @(Get-Disk -ErrorAction SilentlyContinue)
 $hit = @($all | Where-Object {{ $sn -and (($_.SerialNumber + '').Trim() -eq $sn) }})
-if ($hit.Count -ne 1) {{ $hit = @($all | Where-Object {{ $_.Size -eq $sz -and $_.FriendlyName -eq $fn -and $_.BusType -eq 'USB' }}) }}
+if ($hit.Count -ne 1) {{ $hit = @($all | Where-Object {{ $_.Size -eq $sz -and $_.FriendlyName -eq $fn -and $_.BusType -in {PS_REMOVABLE_BUS} }}) }}
 if ($hit.Count -eq 1) {{ Write-Output "NUMBER=$($hit[0].Number)" }}
 """)
     got = next((ln.split("=", 1)[1].strip() for ln in (out or "").splitlines() if ln.startswith("NUMBER=")), "")
@@ -675,6 +693,6 @@ def refind(disks, uid, size, name):
         if d.get("Via") == "Win32_DiskDrive":
             return 0 <= want - have < WMI_SIZE_SLACK
         return have == want
-    hit = [d for d in disks if d.get("BusType") == "USB" and same_size(d)
+    hit = [d for d in disks if is_removable_bus(d.get("BusType")) and same_size(d)
            and (d.get("FriendlyName") or "").strip() == (name or "").strip()]
     return hit[0] if len(hit) == 1 else None

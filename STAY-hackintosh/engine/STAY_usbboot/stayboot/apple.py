@@ -905,12 +905,57 @@ def local_image(folder):
     return None
 
 
+def verify_local_image(info, progress=None):
+    """Preflight for a user-supplied local recovery image, BEFORE any disk is touched.
+
+    copy_local() checks every chunk against Apple's signed chunklist, but it runs AFTER the
+    stick has been erased. A damaged or mismatched local BaseSystem.dmg (e.g. one chunk
+    corrupted on the source disk, or a dmg paired with a chunklist from another macOS build)
+    therefore used to wipe the user's stick and only fail at ~89% -- leaving a half-written
+    stick and lost data (one user's log: "chunk 83/92 of BaseSystem.dmg fails Apple's hash").
+
+    This proves the whole local image is intact up front, so copy_local() can never fail on
+    bad input after the erase. It reuses the very same checks copy_local() performs; the
+    verified chunklist bytes are cached in info so copy_local() need not re-read them.
+    """
+    with open(info["chunklist_path"], "rb") as fh:
+        cl = fh.read()
+    chunks = parse_chunklist(cl)             # raises unless Apple's EFI ROM key signed these bytes
+    total = sum(s for s, _ in chunks)
+    size = os.path.getsize(info["image_path"])
+    if size != total:
+        raise AppleError(
+            f"{os.path.basename(info['image_path'])} is {size} bytes; its signed chunklist says {total}"
+        )
+    done = 0
+    with open(info["image_path"], "rb") as src:
+        for i, (chunk_size, digest) in enumerate(chunks, 1):
+            buf = src.read(chunk_size)
+            if hashlib.sha256(buf).digest() != digest:
+                raise AppleError(
+                    f"local recovery image {os.path.basename(info['image_path'])} is damaged: "
+                    f"chunk {i}/{len(chunks)} fails Apple's signed hash. "
+                    f"Re-download BaseSystem.dmg and BaseSystem.chunklist together "
+                    f"(they must be from the same macOS build), or clear this folder "
+                    f"to use Apple's built-in download instead."
+                )
+            done += len(buf)
+            if progress:
+                progress(done, total)
+    info["chunklist_bytes"] = cl
+    info["chunks"] = len(chunks)
+    info["bytes"] = total
+    return {"chunklist": cl, "chunks": len(chunks), "bytes": total}
+
+
 def copy_local(info, usb_root, progress=None):
     """Like download(), from local files: the chunklist must carry Apple's signature and every chunk its hash."""
     dest = os.path.join(usb_root, "com.apple.recovery.boot")
     os.makedirs(dest, exist_ok=True)
-    with open(info["chunklist_path"], "rb") as fh:
-        cl = fh.read()
+    cl = info.get("chunklist_bytes")
+    if not cl:
+        with open(info["chunklist_path"], "rb") as fh:
+            cl = fh.read()
     chunks = parse_chunklist(cl)
     total = sum(s for s, _ in chunks)
     if os.path.getsize(info["image_path"]) != total:

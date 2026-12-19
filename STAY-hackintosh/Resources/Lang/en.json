@@ -667,5 +667,6 @@
  "已套用 AMD 推荐值到 {0} 个字段（暂未保存，点「保存全部修改」写回）。": "Applied AMD recommended values to {0} fields (not saved yet; click Save all changes to write).",
  "使用自研 EFI 引擎生成 EFI": "Generating EFI with the built-in EFI engine",
  "下一步：进入「USB 定制」探测本机端口并生成 USBMap.kext，": "Next: open 'USB Customization' to probe local ports and generate USBMap.kext,",
- "        否则 macOS 11.3+ 会限制为 15 个 USB 端口。EFI 目录已自动填入。": "        otherwise macOS 11.3+ limits you to 15 USB ports. The EFI folder is filled in for you."
+ "        否则 macOS 11.3+ 会限制为 15 个 USB 端口。EFI 目录已自动填入。": "        otherwise macOS 11.3+ limits you to 15 USB ports. The EFI folder is filled in for you.",
+ "查看日志": "View log"
 }

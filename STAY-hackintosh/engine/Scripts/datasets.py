@@ -334,7 +334,14 @@ IntelChipsets = [
     "H810",
     "W880",
     "HM870",
-    "WM880"
+    "WM880",
+    "Meteor Lake-H",
+    "Meteor Lake-U",
+    "Arrow Lake-H",
+    "Arrow Lake-HX",
+    "Arrow Lake-U",
+    "Panther Lake",
+    "Wildcat Lake"
 ]
 
 AMDChipsets = [

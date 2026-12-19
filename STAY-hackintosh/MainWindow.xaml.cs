@@ -111,6 +111,7 @@ public sealed partial class MainWindow : Window
         PerfLog.Mark("MW: backdrop set");
 
         _repoSearchTimer.Tick += RepoSearchTimer_Tick;
+        InitProgressLogs();
 
         // 必须早于 SelectedIndex：否则 SelectionChanged → ShowPage("home") 会把
         // settings.json 里的 LastPage 覆盖成 home，启动恢复永远失效。

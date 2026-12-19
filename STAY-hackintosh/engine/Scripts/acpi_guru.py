@@ -3254,7 +3254,11 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "WMIS", 0x00000000)
         if "HP " in hardware_report.get("Motherboard").get("Name"):
             selected_patches.append("CMOS")
 
-        if hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[-7:]:
+        # 显式点名原本位于清单末尾的 7 个芯片组（Q870~WM880）。IntelChipsets 末尾
+        # 追加了 Meteor/Arrow/Panther 等新代号后，[-7:] 会漂移到新名字上，
+        # 导致这些主板漏掉 RCSP。
+        if hardware_report.get("Motherboard").get("Chipset") in {
+                "Q870", "Z890", "B860", "H810", "W880", "HM870", "WM880"}:
             selected_patches.append("RCSP")
 
         if "Laptop" in hardware_report.get("Motherboard").get("Platform") and hardware_report.get("CPU").get("Codename") in cpu_data.IntelCPUGenerations[50:]:
@@ -3281,7 +3285,29 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "WMIS", 0x00000000)
         if all(network_props.get("Bus Type") == "USB" for network_props in hardware_report.get("Network", {}).values()):
             selected_patches.append("RMNE")
 
-        if hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[62:64] + chipset_data.IntelChipsets[90:100]:
+        # HEDT / Xeon 平台的 RTC 区间缺口修复（SSDT-RTC0-RANGE）。
+        # 根因：X99/X299/C422 等固件把 RTC 的 _CRS IO 区间拆成 0x70-0x71 与
+        # 0x74-0x77，漏掉 0x72-0x73，Big Sur+ 在 PCI Configuration 阶段报
+        # "RTC: noncontiguous device register map entries" 并卡住/重启。
+        # 旧逻辑只认 IntelChipsets[62:64]+[90:100] 这几个精确字符串，但硬件报告
+        # 常把 X99 平台标成 "C612"/"X99"/"C610"（都不在清单）或只靠 CPU 识别
+        # Xeon E5 v4，导致这类机型漏选、EFI 里根本没有 SSDT-RTC0-RANGE。
+        # 改为显式 HEDT 芯片组名 + HEDT CPU 判定兜底，确保这类机型可靠命中。
+        _chipset = hardware_report.get("Motherboard").get("Chipset")
+        _hedt_chipsets = {
+            "C610/X99", "C612", "C610", "X99", "Wellsburg",
+            "C422", "C621", "C622", "C624", "C625", "C626", "C627", "C628",
+            "X299", "Lewisburg",
+        }
+        _cpu_name = hardware_report.get("CPU").get("Processor Name") or ""
+        _cpu_codename = hardware_report.get("CPU").get("Codename") or ""
+        # Xeon 名称兜底：部分 Broadwell-EP/Skylake-SP 等 codename 不在
+        # IntelCPUGenerations 清单里（如 E5-2680 v4 的 Broadwell-EP），
+        # 芯片组报告又常缺失或写成任意值，此时靠 "Xeon" 名称识别 HEDT。
+        _is_hedt = (_chipset in _hedt_chipsets or
+                    self.is_intel_hedt_cpu(_cpu_name, _cpu_codename) or
+                    "Xeon" in _cpu_name)
+        if _is_hedt:
             selected_patches.append("RTC0")
 
         if "AMD" in hardware_report.get("CPU").get("Manufacturer") or hardware_report.get("CPU").get("Codename") in cpu_data.IntelCPUGenerations[:40]:

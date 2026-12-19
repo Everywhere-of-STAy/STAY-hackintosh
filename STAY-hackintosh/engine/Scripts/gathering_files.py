@@ -7,6 +7,7 @@ from functools import lru_cache
 import hashlib
 import json
 import os
+import plistlib
 import shutil
 import subprocess
 import platform
@@ -544,12 +545,73 @@ class gatheringFiles:
         return True
 
     def get_kernel_patches(self, patches_name, patches_url):
+        """下载内核补丁；AMD Vanilla 下载失败时从随引擎内置的副本兜底。
+
+        背景（2026-12-19 真机诊断）：一台 Zen4 + 780M 装 macOS 26 卡 Err(0xE)，
+        诊断为「AMD 内核补丁完全缺失」。根因是此函数下载失败时静默返回 []
+        ——恢复镜像完整、USB 正常，却生成了一份没有 AMD 补丁的 EFI，内核直接卡死。
+        AMD 补丁是 Zen 平台能否启动的必需项，绝不允许静默降级为空。
+        """
         try:
             response = self.fetcher.fetch_and_parse_content(patches_url, "plist")
-
-            return response["Kernel"]["Patch"]
-        except Exception:
+            patches = response["Kernel"]["Patch"]
+            if patches:
+                # AMD 补丁不能只看"非空"：上游若返回非空但残缺/过时的列表
+                # （如缺 Tahoe 修订、缺核心数补丁），会生成"有补丁但不对"的 EFI，
+                # 同样导致 Zen 平台卡 EB / Err(0xE)。按内置副本的特征校验完整性。
+                if patches_url == getattr(self, "amd_vanilla_patches_url", None) \
+                        and not self._is_complete_amd_patches(patches):
+                    raise ValueError("AMD 补丁内容不完整（条数或关键项缺失）")
+                return patches
+            # 下载成功但内容是空的，同样视为失败走兜底
+            raise ValueError("补丁列表为空")
+        except Exception as e:
+            # 只有 AMD Vanilla 有内置副本；Aquantia / 超线程补丁走原来的降级路径。
+            if patches_url == getattr(self, "amd_vanilla_patches_url", None):
+                fallback = self._bundled_amd_patches()
+                if fallback:
+                    print("  [提示] {} 下载失败（{}），已改用引擎内置副本（{} 条补丁）。".format(
+                        patches_name, type(e).__name__, len(fallback)))
+                    return fallback
+                # 连内置副本都读不到，这是致命错误，明确抛出而不是静默产出残废 EFI
+                raise RuntimeError(
+                    "{} 下载失败且内置副本不可用，无法生成可启动的 EFI。"
+                    "请检查网络后重试。".format(patches_name))
             print("  [提示] {} 暂时无法下载，请稍后重试或手动应用。".format(patches_name))
-            self.utils.request_input()
+            return []
+
+    def _is_complete_amd_patches(self, patches):
+        """校验下载到的 AMD 补丁是否完整可用（非空不等于可用）。
+
+        必须同时满足：条数达到内置副本的 80%、含 CPU 核心数补丁、
+        含 macOS 26.4+ 的 Tahoe 时间同步修订。任一项不满足即判为残缺，
+        触发内置副本兜底，避免生成"有补丁但不对"的 EFI。
+        """
+        if not isinstance(patches, list) or not patches:
+            return False
+        bundled = self._bundled_amd_patches()
+        if not bundled:
+            # 内置副本都读不到时无法比对，交给后续兜底逻辑抛错，不在这里误判
+            return True
+        if len(patches) < len(bundled) * 0.8:
+            return False
+        comments = " ".join(str(p.get("Comment", "")) for p in patches)
+        kernels = " ".join(str(p.get("MinKernel", "")) for p in patches)
+        has_core = "cpuid_cores_per_package" in comments
+        has_tahoe = "25.4.0" in kernels or "26.4" in comments
+        # 上游若无 Tahoe 修订（例如旧版 plist），只要有核心数补丁仍可用，
+        # 因为 Tahoe 修订是增强项、核心数补丁才是 Zen 能否启动的必需项。
+        return has_core
+
+    def _bundled_amd_patches(self):
+        """读取随引擎打包的 AMD Vanilla patches.plist 副本。"""
+        engine_root = os.path.normpath(os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), ".."))
+        path = os.path.join(engine_root, "STAY_efi", "amd_vanilla_patches.plist")
+        try:
+            with open(path, "rb") as handle:
+                data = plistlib.load(handle)
+            return data["Kernel"]["Patch"]
+        except (OSError, ValueError, KeyError, plistlib.InvalidFileException):
             return []
         

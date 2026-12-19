@@ -36,6 +36,7 @@ public sealed partial class MainWindow
         BtnUsbProbe.IsEnabled = false;
         BtnUsbProbeAgain.IsEnabled = false;
         BtnUsbGenerate.IsEnabled = false;
+        UnlockProgress(UsbProgressBar);
         UsbProgressBar.Visibility = Visibility.Visible;
         UsbLog(LocalizationService.L("探测本机 USB 端口（内置引擎）…"));
         var jsonOut = Path.Combine(Path.GetTempPath(), "STAY-hackintosh",
@@ -232,6 +233,7 @@ public sealed partial class MainWindow
         var model = string.IsNullOrWhiteSpace(UsbModelBox.Text) ? "MacPro7,1" : UsbModelBox.Text.Trim();
 
         BtnUsbAuto.IsEnabled = false;
+        UnlockProgress(UsbProgressBar);
         UsbProgressBar.Visibility = Visibility.Visible;
         UsbLog(LocalizationService.L("⚡ 一键自动定制：探测 → 推断类型 → 生成 → 注入…"));
         var jsonOut = Path.Combine(Path.GetTempPath(), "STAY-hackintosh",
@@ -307,6 +309,7 @@ public sealed partial class MainWindow
                 UsbLog(LocalizationService.Lf("⚠ 控制器 {0} 勾选了 {1} 个端口，超过 macOS 每控制器 15 个的限制，请精简。", kv.Key, kv.Value));
 
         BtnUsbGenerate.IsEnabled = false;
+        UnlockProgress(UsbProgressBar);
         UsbProgressBar.Visibility = Visibility.Visible;
         UsbLog(LocalizationService.Lf("开始生成 USBMap.kext（{0} 个端口）并注入 EFI…", selectedCount));
         string? temp = null;
@@ -452,6 +455,7 @@ public sealed partial class MainWindow
             return;
         }
         BtnUsbInspect.IsEnabled = false;
+        UnlockProgress(UsbProgressBar);
         UsbLog(LocalizationService.L("检查 EFI 的 USB 映射状态…"));
         try
         {

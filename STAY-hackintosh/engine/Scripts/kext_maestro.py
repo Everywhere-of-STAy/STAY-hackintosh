@@ -81,13 +81,18 @@ class KextMaestro:
         return pci_ids
 
     def is_intel_hedt_cpu(self, processor_name, cpu_codename):
+        # Gulftown / Bloomfield 的 Core i7-9x0X 型号名无 "Xeon"，
+        # 须先于 [66:] 分支判定，否则会被误判为 False。
+        if cpu_codename in {"Gulftown", "Bloomfield"}:
+            return True
+
         if cpu_codename in cpu_data.IntelCPUGenerations[45:66]:
             return cpu_codename.endswith(("-X", "-P", "-W", "-E", "-EP", "-EX"))
 
         if cpu_codename in cpu_data.IntelCPUGenerations[66:]:
             return "Xeon" in processor_name
 
-        return cpu_codename in {"Gulftown", "Bloomfield"}
+        return False
 
     def is_kext_compatible(self, kext, target_darwin_version):
         return self.utils.parse_darwin_version(kext.min_darwin_version) <= self.utils.parse_darwin_version(target_darwin_version) <= self.utils.parse_darwin_version(kext.max_darwin_version)
@@ -186,9 +191,14 @@ class KextMaestro:
             else:
                 selected_kexts.append("AppleALC")
 
+        # AppleMCEReporterDisabler 用于多路 / HEDT / AMD 平台禁用 MCE 报告。
+        # 原 `Codename in IntelCPUGenerations[:4]` 照搬上游"从老到新"切片，
+        # 在本项目"从新到老"列表里实际命中 Arrow Lake 消费级 CPU，会误装。
+        # 改用 HEDT 语义判定，与多路条件合并，杜绝列表下标漂移。
         if "AMD" in hardware_report.get("CPU").get("Manufacturer") and self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("21.4.0") or \
                 int(hardware_report.get("CPU").get("CPU Count")) > 1 and self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("19.0.0") or \
-                hardware_report.get("CPU").get("Codename") in cpu_data.IntelCPUGenerations[:4]:
+                self.is_intel_hedt_cpu(hardware_report.get("CPU").get("Processor Name"),
+                                       hardware_report.get("CPU").get("Codename")):
             selected_kexts.append("AppleMCEReporterDisabler")
 
         if self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("22.0.0") and not "AVX2" in hardware_report.get("CPU").get("SIMD Features"):

@@ -35,7 +35,7 @@ class ConfigProdigy:
                 "Comment": "MMIO 0xFF600000",
                 "Enabled": True
             })
-        elif "B650" in motherboard_chipset or "X670" in motherboard_chipset:
+        elif motherboard_chipset in chipset_data.AMDChipsets[18:]:
             booter_mmiowhitelist.append({
                 "Address": 4244635648,
                 "Comment": "MMIO 0xFD000000",
@@ -68,7 +68,38 @@ class ConfigProdigy:
     def is_low_end_intel_cpu(self, processor_name):
         return any(cpu_branding in processor_name for cpu_branding in ("Celeron", "Pentium"))
 
-    def igpu_properties(self, platform, integrated_gpu, monitor, macos_version):
+    @staticmethod
+    def smbios_supports_apple_secure_boot(smbios_model):
+        """T2 机型才有真实的 Apple Secure Boot manifest。
+
+        非 T2 机型（2017 及更早）若把 SecureBootModel 设为 Default，OpenCore 会
+        回退到 x86legacy manifest，boot.efi 校验恢复/系统镜像的 OS.dmg.root_hash
+        时找不到对应签名文件，卡在 EXITBS:START（实机日志：
+        x86\\legacyacap.im4m + <standard\\OS.dmg.root_hash> Err(0x0)）。
+        这些机型必须 SecureBootModel=Disabled。
+        """
+        t2_models = (
+            "iMacPro1,1", "iMac20,1", "iMac20,2", "iMac21,1", "iMac21,2",
+            "Macmini8,1", "MacPro7,1",
+            "MacBookAir8,1", "MacBookAir8,2", "MacBookAir9,1",
+            "MacBookPro15,1", "MacBookPro15,2", "MacBookPro15,3", "MacBookPro15,4",
+            "MacBookPro16,1", "MacBookPro16,2", "MacBookPro16,3", "MacBookPro16,4",
+        )
+        return any(smbios_model.startswith(model) for model in t2_models)
+
+    def is_dell_latitude_5290(self, hardware_report):
+        """识别 Dell Latitude 5290 / 5290 2-in-1。
+
+        参考 EFI 的 SMBIOS 是 MacBookPro15,2，但核显 framebuffer、声卡 layout
+        和旋转相关 NVRAM 清理都做了机型专属定制；这里只认 Dell 5290，避免
+        误伤其他 UHD 620 笔记本。
+        """
+        board = (hardware_report or {}).get("Motherboard") or {}
+        name = str(board.get("Name") or "").upper()
+        manufacturer = str(board.get("Manufacturer") or "").upper()
+        return "LATITUDE 5290" in name and (not manufacturer or "DELL" in manufacturer)
+
+    def igpu_properties(self, platform, integrated_gpu, monitor, macos_version, is_dell_5290=False):
         igpu_properties = {}
 
         device_id = self.utils.pci_did(integrated_gpu[1].get("Device ID"))
@@ -97,6 +128,7 @@ class ConfigProdigy:
             if platform == "Desktop":
                 if not any(monitor_info.get("Connected GPU") == integrated_gpu[0] for monitor_name, monitor_info in monitor.items() if monitor_info.get("Connector Type") != "VGA"):
                     igpu_properties["AAPL,ig-platform-id"] = "07006201"
+                    return igpu_properties
                 igpu_properties["AAPL,ig-platform-id"] = "0A006601"
             elif platform == "NUC":
                 igpu_properties["AAPL,ig-platform-id"] = "0B006601"
@@ -188,13 +220,32 @@ class ConfigProdigy:
                     igpu_properties["AAPL,ig-platform-id"] = "02002659"
             elif platform == "Laptop":
                 igpu_properties["AAPL,ig-platform-id"] = "00001B59"
-                if device_id.startswith(("5917", "87C0")):
+                # 5916/5917/5921 是 Kaby Lake GT2 (HD/UHD 620) 的笔记本 ID，
+                # 与上面第 188 行的通用意图一致，统一走 00001659 平台。
+                # 此前这里只回填 5917/87C0，导致 5916 笔记本被错误覆盖成
+                # 00001B59 + con1 定制（真机 Inspiron 5567 用 00001659）。
+                if device_id.startswith(("5917", "5916", "5921", "87C0")):
                     igpu_properties["AAPL,ig-platform-id"] = "00001659"
                 else:
                     igpu_properties["framebuffer-con1-alldata"] = "01050A00000800008701000002040A000008000087010000"
                     igpu_properties["framebuffer-con1-enable"] = "01000000"
                     igpu_properties["#framebuffer-con1-alldata"] = "01050A00000800008701000003060A000004000087010000"
                     igpu_properties["#framebuffer-con1-enable"] = "01000000"
+                # Dell Latitude 5290 2-in-1 的可启动 EFI 用 26MB framebuffer +
+                # con0 定制走 eDP/HDMI；默认 1659 平台 ID 会在跑码中途触发 🚫。
+                # 这套值只对该机型生效，其他 UHD 620 笔记本维持原规则。
+                if is_dell_5290 and device_id.startswith("5917"):
+                    igpu_properties.update({
+                        "AAPL,GfxYTile": "01000000",
+                        "AAPL,ig-platform-id": "02002659",
+                        "dpcd-max-link-rate": "0A000000",
+                        "enable-dpcd-max-link-rate-fix": "01000000",
+                        "enable-hdmi20": "01000000",
+                        "framebuffer-con0-alldata": "0000120002000000980000000105120000040000c70300000204120000040000c7030000",
+                        "framebuffer-con0-enable": "01000000",
+                        "framebuffer-patch-enable": "01000000",
+                        "framebuffer-unifiedmem": "00000080",
+                    })
             igpu_properties["framebuffer-stolenmem"] = "00003001"
             igpu_properties["framebuffer-fbmem"] = "00009000"
         elif device_id.startswith(("3E", "87", "9B")):
@@ -235,10 +286,13 @@ class ConfigProdigy:
         if any(tuple(map(int, "3840x2160".split("x"))) <= tuple(map(int, monitor_info.get("Resolution").split("x"))) for monitor_name, monitor_info in monitor.items()):
             if platform == "Laptop":
                 igpu_properties["enable-max-pixel-clock-override"] = "01000000"
-            if igpu_properties.get("framebuffer-stolenmem"):
-                del igpu_properties["framebuffer-stolenmem"]
-            if igpu_properties.get("framebuffer-fbmem"):
-                del igpu_properties["framebuffer-fbmem"]
+            # 5290 的 con0 定制依赖参考 EFI 里的 stolenmem/fbmem 值，
+            # 4K 外接屏时也不能剥掉，否则又变回未验证的 framebuffer 组合。
+            if not is_dell_5290:
+                if igpu_properties.get("framebuffer-stolenmem"):
+                    del igpu_properties["framebuffer-stolenmem"]
+                if igpu_properties.get("framebuffer-fbmem"):
+                    del igpu_properties["framebuffer-fbmem"]
 
         for key in igpu_properties.keys():
             if key not in ("AAPL,ig-platform-id", "device-id"):
@@ -274,6 +328,12 @@ class ConfigProdigy:
 
         if controller_required and not audio_controller_properties:
             return None, None
+
+        # 参考 EFI 的 5290 2-in-1 用 layout 30；引擎数据里同机型条目是 77，
+        # 且默认推荐会随机挑到 13 等其它 Dell layout。这里按机型锁定，
+        # 其余 ALC295 机器继续走原来的交互选择。
+        if self.is_dell_latitude_5290(hardware_report) and codec_id == "10EC-0295":
+            return 30, audio_controller_properties
 
         available_layouts = codec_layouts.data.get(codec_id)
 
@@ -334,6 +394,7 @@ class ConfigProdigy:
 
             deviceproperties_add[pci_path].update(properties)
 
+        is_dell_5290 = self.is_dell_latitude_5290(hardware_report)
         if kexts[kext_data.kext_index_by_name["WhateverGreen"]].checked:
             for gpu_name, gpu_info in hardware_report.get("GPU", {}).items():
                 if gpu_info.get("Device Type") == "Integrated GPU":
@@ -343,7 +404,8 @@ class ConfigProdigy:
                                 "Name") else hardware_report.get("Motherboard").get("Platform"),
                             (gpu_name, gpu_info),
                             hardware_report.get("Monitor", {}),
-                            macos_version
+                            macos_version,
+                            is_dell_5290
                         ))
                         if deviceproperties_add.get(gpu_info.get("PCI Path", "PciRoot(0x0)/Pci(0x2,0x0)")):
                             if gpu_info.get("Codename") in ("Sandy Bridge", "Ivy Bridge"):
@@ -476,17 +538,38 @@ class ConfigProdigy:
 
         return kernel_block
 
+    @staticmethod
+    def is_intel_generation_at_or_newer(cpu_codename, oldest_codename):
+        """代号是否等于/新于 oldest_codename（列表 0 为最新）。
+
+        清单头部会持续插入新代，直接写 IntelCPUGenerations[:N] 的硬编码下标
+        会随新增条目漂移（[:39] 曾从 Haswell-EX 漂到 Cannon Lake，把
+        Haswell~Kaby Lake 全部漏掉）。用代号名当锚点，增删新代时边界不变。
+        """
+        generations = cpu_data.IntelCPUGenerations
+        try:
+            return generations.index(cpu_codename) <= generations.index(oldest_codename)
+        except ValueError:
+            return False
+
     def is_low_end_haswell_plus(self, processor_name, cpu_codename):
-        return self.is_low_end_intel_cpu(processor_name) and cpu_codename in cpu_data.IntelCPUGenerations[:39]
+        return self.is_low_end_intel_cpu(processor_name) and self.is_intel_generation_at_or_newer(
+            cpu_codename, "Haswell-EX")
 
     def is_intel_hedt_cpu(self, processor_name, cpu_codename):
+        # Gulftown / Bloomfield 虽在列表尾部 [66:]，但 Core i7-9x0X 型号名里
+        # 没有 "Xeon"，若先落进 [66:] 分支会被误判为 False。先把这两个
+        # 明确的 HEDT 代号单独判定，再走后面的 Xeon 名称匹配。
+        if cpu_codename in {"Gulftown", "Bloomfield"}:
+            return True
+
         if cpu_codename in cpu_data.IntelCPUGenerations[45:66]:
             return cpu_codename.endswith(("-X", "-P", "-W", "-E", "-EP", "-EX"))
 
         if cpu_codename in cpu_data.IntelCPUGenerations[66:]:
             return "Xeon" in processor_name
 
-        return cpu_codename in {"Gulftown", "Bloomfield"}
+        return False
 
     def spoof_cpuid(self, processor_name, cpu_codename, macos_version):
         if self.is_low_end_haswell_plus(processor_name, cpu_codename):
@@ -497,13 +580,39 @@ class ConfigProdigy:
             return self.cpuids.get("Broadwell")
         elif "Tiger Lake" in cpu_codename:
             return self.cpuids.get("Ice Lake")
-        elif "Ice Lake" not in cpu_codename and cpu_codename in cpu_data.IntelCPUGenerations[:34]:
+        elif "Ice Lake" not in cpu_codename and self.is_intel_generation_at_or_newer(cpu_codename, "Comet Lake-U"):
             if not "Comet Lake" in cpu_codename:
                 return self.cpuids.get("Comet Lake")
             if self.utils.parse_darwin_version(macos_version) < self.utils.parse_darwin_version("19.0.0"):
                 return self.cpuids.get("Coffee Lake")
 
         return None
+
+    def apply_amp_cpuid_workaround(self, cpuid_data_hex, cpuid_mask_hex, cpu_manufacturer, cpu_codename):
+        """混合架构 P/E 核机型在 CPUID.1 EBX[23:16] 写入 128，规避卡 EXITBS:START。
+
+        根因：OpenCore 1.0.8 的 ProvideCurrentCpuInfo AMP 补丁把 cores-per-package
+        硬编码为 128，而移动版 Alder/Raptor Lake 在 CPUID.1 EBX[23:16] 只报 64，
+        XNU 算出 0 线程/核后在打印任何文字前除零，表现为卡 EB 且无 verbose 输出
+        （Acidanthera issue 2568 / OpCore-Simplify issue 754 / PR 661）。
+
+        修复：把 byte 6（CPUID.1 EBX[23:16]，逻辑处理器容量）在 Data 写 80、
+        Mask 写 FF，使容量为 128。1.0.8 下 128/128=1 不再除零；1.0.9（PR 661
+        已修）下从 CPUID 读到的仍是自洽的 128，不会倒退。因此作为版本无关保险
+        无条件注入到受影响的机型，覆盖旧版 exe 或内置包校验失败回退 1.0.8 的场景。
+
+        参数用 hex 字符串（每字节 2 字符），EAX spoof（bytes 0-3）原样保留。
+        """
+        hybrid = ("AMD" not in str(cpu_manufacturer)
+                  and self.is_intel_generation_at_or_newer(cpu_codename, "Alder Lake-N"))
+        if not hybrid:
+            return cpuid_data_hex, cpuid_mask_hex
+        if len(cpuid_data_hex) < 14 or len(cpuid_mask_hex) < 14:
+            return cpuid_data_hex, cpuid_mask_hex
+        return (
+            cpuid_data_hex[:12] + "80" + cpuid_data_hex[14:],
+            cpuid_mask_hex[:12] + "FF" + cpuid_mask_hex[14:],
+        )
 
     def load_kernel_patch(self, motherboard_chipset, cpu_manufacturer, cpu_codename, cpu_cores, gpu_manufacturer, networks, macos_version, kexts, provide_current_cpu_info):
         kernel_patch = []
@@ -724,11 +833,14 @@ class ConfigProdigy:
             smbios_model, macos_version) or config["Booter"]["Patch"]
         config["Booter"]["Quirks"]["AvoidRuntimeDefrag"] = not (hardware_report.get("BIOS").get(
             "Firmware Type") == "Legacy" and self.utils.parse_darwin_version(macos_version) != self.utils.parse_darwin_version("20.0.0"))
+        # 同步上游 OpCore-Simplify 662067bb：12 代及更新的笔记本不做 MMIO 去虚拟化
+        # （DevirtualiseMmio=True 在 Alder/Raptor/Meteor/Arrow Lake 笔记本上会加剧
+        # EXITBS:START 卡死），仅 12 代+ 桌面 / 10~11 代及更早机型保持开启。
         config["Booter"]["Quirks"]["DevirtualiseMmio"] = len(config["Booter"]["MmioWhitelist"]) != 0 or \
-            hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[112:] + chipset_data.IntelChipsets[90:100] or \
-            hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[104:112] and ("Desktop" in hardware_report.get("Motherboard").get("Platform") or not "-8" in hardware_report.get("CPU").get("Processor Name")) or \
-            hardware_report.get("Motherboard").get(
-                "Chipset") == chipset_data.AMDChipsets[16]
+            hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[100:112] and ("Desktop" in hardware_report.get("Motherboard").get("Platform") or not "-8" in hardware_report.get("CPU").get("Processor Name")) or \
+            hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[112:145] + chipset_data.IntelChipsets[90:100] or \
+            hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[145:] and "Laptop" not in hardware_report.get("Motherboard").get("Platform") or \
+            hardware_report.get("Motherboard").get("Chipset") == "TRX40"
         config["Booter"]["Quirks"]["EnableSafeModeSlide"] = hardware_report.get(
             "BIOS").get("Firmware Type") == "UEFI"
         config["Booter"]["Quirks"]["EnableWriteUnprotector"] = not (hardware_report.get("BIOS").get("Firmware Type") == "Legacy" or "AMD" in hardware_report.get(
@@ -738,18 +850,19 @@ class ConfigProdigy:
         config["Booter"]["Quirks"]["FixupAppleEfiImages"] = not (hardware_report.get("BIOS").get(
             "Firmware Type") == "Legacy" and self.utils.parse_darwin_version("17.0.0") < self.utils.parse_darwin_version(macos_version))
         config["Booter"]["Quirks"]["ProtectUefiServices"] = hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[112:] or \
-            hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[104:112] and (not "-8" in hardware_report.get(
-                "CPU").get("Processor Name") or hardware_report.get("Motherboard").get("Chipset") == chipset_data.IntelChipsets[109])
+            hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[100:112] and (not "-8" in hardware_report.get(
+                "CPU").get("Processor Name") or hardware_report.get("Motherboard").get("Chipset") == "Z390")
         config["Booter"]["Quirks"]["ProvideCustomSlide"] = hardware_report.get(
             "BIOS").get("Firmware Type") == "UEFI"
         config["Booter"]["Quirks"]["RebuildAppleMemoryMap"] = not config["Booter"]["Quirks"]["EnableWriteUnprotector"] if hardware_report.get("CPU").get(
             "Codename") not in cpu_data.IntelCPUGenerations[-11:] else self.utils.parse_darwin_version(macos_version) < self.utils.parse_darwin_version("10.0.0")
         config["Booter"]["Quirks"]["ResizeAppleGpuBars"] = 0 if any(gpu_props.get(
             "Resizable BAR", "Disabled") == "Enabled" for gpu_name, gpu_props in hardware_report.get("GPU", {}).items()) else -1
-        config["Booter"]["Quirks"]["SetupVirtualMap"] = hardware_report.get("BIOS").get("Firmware Type") == "UEFI" and not hardware_report.get(
-            "Motherboard").get("Chipset") in chipset_data.AMDChipsets[11:17] + chipset_data.IntelChipsets[90:100]
+        config["Booter"]["Quirks"]["SetupVirtualMap"] = hardware_report.get("BIOS").get("Firmware Type") == "UEFI" and \
+            hardware_report.get("Motherboard").get("Chipset") not in chipset_data.AMDChipsets[11:] and \
+            hardware_report.get("Motherboard").get("Chipset") not in chipset_data.IntelChipsets[90:100]
         config["Booter"]["Quirks"]["SyncRuntimePermissions"] = "AMD" in hardware_report.get("CPU").get("Manufacturer") or hardware_report.get(
-            "Motherboard").get("Chipset") in chipset_data.IntelChipsets[90:100] + chipset_data.IntelChipsets[104:]
+            "Motherboard").get("Chipset") in chipset_data.IntelChipsets[90:]
 
         config["DeviceProperties"]["Add"] = self.deviceproperties(
             hardware_report, disabled_devices, macos_version, kexts)
@@ -762,10 +875,16 @@ class ConfigProdigy:
             macos_version
         )
         if spoof_cpuid:
-            config["Kernel"]["Emulate"]["Cpuid1Data"] = self.utils.hex_to_bytes(
-                "{}{}".format(spoof_cpuid, "0"*8*3))
-            config["Kernel"]["Emulate"]["Cpuid1Mask"] = self.utils.hex_to_bytes(
-                "{}{}".format("F"*8, "0"*8*3))
+            cpuid_data_hex = "{}{}".format(spoof_cpuid, "0"*8*3)
+            cpuid_mask_hex = "{}{}".format("F"*8, "0"*8*3)
+            # 混合架构 P/E 核机型（Alder/Raptor Lake 等）开 ProvideCurrentCpuInfo 时，
+            # 注入 byte6=80/FF 作为卡 EXITBS:START 的版本无关保险（详见方法注释）。
+            cpuid_data_hex, cpuid_mask_hex = self.apply_amp_cpuid_workaround(
+                cpuid_data_hex, cpuid_mask_hex,
+                hardware_report.get("CPU").get("Manufacturer"),
+                hardware_report.get("CPU").get("Codename"))
+            config["Kernel"]["Emulate"]["Cpuid1Data"] = self.utils.hex_to_bytes(cpuid_data_hex)
+            config["Kernel"]["Emulate"]["Cpuid1Mask"] = self.utils.hex_to_bytes(cpuid_mask_hex)
         config["Kernel"]["Emulate"]["DummyPowerManagement"] = "AMD" in hardware_report.get("CPU").get("Manufacturer") or \
             self.is_low_end_intel_cpu(
                 hardware_report.get("CPU").get("Processor Name"))
@@ -776,8 +895,15 @@ class ConfigProdigy:
             "CPU").get("Manufacturer") else not config["Kernel"]["Quirks"]["AppleCpuPmCfgLock"]
         config["Kernel"]["Quirks"]["AppleXcpmExtraMsrs"] = self.is_intel_hedt_cpu(hardware_report.get("CPU").get("Processor Name"), hardware_report.get(
             "CPU").get("Codename"))
-        config["Kernel"]["Quirks"]["AppleXcpmForceBoost"] = hardware_report.get(
-            "CPU").get("Codename") in cpu_data.IntelCPUGenerations[:4]
+        # AppleXcpmForceBoost 只对部分 Xeon/HEDT 有益（OpenCore 官方：
+        # "Only certain Xeon models typically benefit"，强烈不建议普通系统开）。
+        # 原写法 `[:4]` 是照搬上游"从老到新"列表的切片，本项目的
+        # IntelCPUGenerations 是"从新到老"，[:4] 实际命中 Arrow Lake-S/H/HX/U
+        # 最新消费级 CPU，会给它们错误开启强制睿频。改为按 HEDT 语义判定，
+        # 且用 is_intel_hedt_cpu（不依赖列表下标，杜绝新增代漂移）。
+        config["Kernel"]["Quirks"]["AppleXcpmForceBoost"] = self.is_intel_hedt_cpu(
+            hardware_report.get("CPU").get("Processor Name"),
+            hardware_report.get("CPU").get("Codename"))
         config["Kernel"]["Quirks"]["CustomSMBIOSGuid"] = True
         config["Kernel"]["Quirks"]["DisableIoMapper"] = not "AMD" in hardware_report.get(
             "CPU").get("Manufacturer")
@@ -788,8 +914,16 @@ class ConfigProdigy:
         config["Kernel"]["Quirks"]["LapicKernelPanic"] = "HP " in hardware_report.get(
             "Motherboard").get("Name")
         config["Kernel"]["Quirks"]["PanicNoKextDump"] = config["Kernel"]["Quirks"]["PowerTimeoutKernelPanic"] = True
+        # 混合架构 P/E 核机型必须开 ProvideCurrentCpuInfo，否则 XNU 拓扑初始化
+        # 除零卡 EXITBS:START（Acidanthera issue 2568 / nullmoth 1401 #110）。
+        # 原来写 [4:20] 漏了索引 0-3 的 Arrow Lake（-S/H/HX/U 均为混合架构，
+        # 1401 #110 实测 Arrow Lake-HX 不开就卡 EB），给它们 spoof 了 Comet Lake
+        # 却不开 CPU 信息补丁，正是卡 EB 组合。
+        # 用锚点"新于等于 Alder Lake-N"覆盖 Arrow~Alder 全部混合架构，
+        # 未来往列表头插新代也不会漏。
         config["Kernel"]["Quirks"]["ProvideCurrentCpuInfo"] = "AMD" in hardware_report.get("CPU").get(
-            "Manufacturer") or hardware_report.get("CPU").get("Codename") in cpu_data.IntelCPUGenerations[4:20]
+            "Manufacturer") or self.is_intel_generation_at_or_newer(
+                hardware_report.get("CPU").get("Codename"), "Alder Lake-N")
         config["Kernel"]["Patch"] = self.load_kernel_patch(
             hardware_report.get("Motherboard").get("Chipset"),
             hardware_report.get("CPU").get("Manufacturer"),
@@ -814,7 +948,12 @@ class ConfigProdigy:
         config["Misc"]["Entries"] = []
         config["Misc"]["Security"]["AllowSetDefault"] = True
         config["Misc"]["Security"]["ScanPolicy"] = 0
-        secure_boot_model = "Default" if not needs_oclp and self.utils.parse_darwin_version(
+        # SBM=Default 只对 T2 机型安全：非 T2 机型（如 MacBookPro14,3/13,3/11,5）
+        # 没有真实 Secure Boot manifest，Default 会回退 x86legacy，
+        # boot.efi 校验 OS.dmg.root_hash 失败卡 EXITBS:START（实机截图实证）。
+        # 真机 Inspiron 5567 (MacBookPro14,3) 用 Disabled 反证了这一点。
+        t2_capable = self.smbios_supports_apple_secure_boot(smbios_model)
+        secure_boot_model = "Default" if t2_capable and not needs_oclp and self.utils.parse_darwin_version(
             "20.0.0") <= self.utils.parse_darwin_version(macos_version) < self.utils.parse_darwin_version("23.0.0") else "Disabled"
         config["Misc"]["Security"]["SecureBootModel"] = secure_boot_model
         # DmgLoading 必须跟 SecureBootModel 联动，否则从恢复/安装镜像启动会卡在
@@ -839,6 +978,14 @@ class ConfigProdigy:
             "csr-active-config")
         config["NVRAM"]["Delete"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"].append(
             "secure-boot-model")
+        # 5290 2-in-1 参考 EFI 会清掉旋转锁定变量；若机器此前用 Windows/原厂
+        # EFI 写过该变量，OpenCore 继承后会和 MacBookPro15,2 的方向传感器冲突，
+        # 表现就是跑码中途弹 🚫。只对该机型补清理，模板已有时不重复追加。
+        if self.is_dell_latitude_5290(hardware_report):
+            _nvram_delete = config["NVRAM"]["Delete"][
+                "7C436110-AB2A-4BBB-A880-FE41995C9F82"]
+            if "ForceDisplayRotationInEFI" not in _nvram_delete:
+                _nvram_delete.append("ForceDisplayRotationInEFI")
         config["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]["prev-lang:kbd"] = self.utils.hex_to_bytes(
             "")
 

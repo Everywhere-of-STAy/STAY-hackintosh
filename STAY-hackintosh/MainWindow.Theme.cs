@@ -545,17 +545,31 @@ public sealed partial class MainWindow
         catch { /* 预览失败不影响下载与使用 */ }
     }
 
+    private void ResetRepoLog() => RepoLogText.Text = "";
+
+    private void RepoLog(string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return;
+        RepoLogText.Text += line + Environment.NewLine;
+    }
+
     private async void BtnRepoRefresh_Click(object sender, RoutedEventArgs e)
     {
+        ResetRepoLog();
         try
         {
-            var log = new Progress<string>(s => RepoStatusText.Text = s);
+            var log = new Progress<string>(s => { RepoLog(s); RepoStatusText.Text = s; });
             _repoCatalog = await ThemeRepositoryService.RefreshAsync(log);
             _repoLoaded = true;
             LoadThemeRepository();
             RepoStatusText.Text = LocalizationService.Lf("目录已刷新：{0} 个主题。", _repoCatalog.Themes.Count);
         }
-        catch (Exception ex) { RepoStatusText.Text = LocalizationService.L("刷新失败：") + ex.Message; }
+        catch (Exception ex)
+        {
+            var msg = LocalizationService.L("刷新失败：") + ex.Message;
+            RepoLog(msg);
+            RepoStatusText.Text = msg;
+        }
     }
 
     private async Task<string> EnsureRepoPackageAsync(ThemeRepoItem? selected = null)
@@ -569,7 +583,7 @@ public sealed partial class MainWindow
             RepoProgressBar.Value = p.Percent;
             RepoStatusText.Text = LocalizationService.Lf("下载 {0} · {1} · {2:0}%", p.SizeText, p.SpeedText, p.Percent);
         });
-        var log = new Progress<string>(s => RepoStatusText.Text = s);
+        var log = new Progress<string>(s => { RepoLog(s); RepoStatusText.Text = s; });
         try
         {
             return await ThemeRepositoryService.DownloadAsync(item, progress, log);
@@ -582,12 +596,18 @@ public sealed partial class MainWindow
 
     private async void BtnRepoDownload_Click(object sender, RoutedEventArgs e)
     {
+        ResetRepoLog();
         try
         {
             var zip = await EnsureRepoPackageAsync();
             RepoStatusText.Text = LocalizationService.L("已下载：") + zip;
         }
-        catch (Exception ex) { RepoStatusText.Text = LocalizationService.L("下载失败：") + ex.Message; }
+        catch (Exception ex)
+        {
+            var msg = LocalizationService.L("下载失败：") + ex.Message;
+            RepoLog(msg);
+            RepoStatusText.Text = msg;
+        }
     }
 
     private async void BtnRepoImport_Click(object sender, RoutedEventArgs e)
@@ -595,10 +615,11 @@ public sealed partial class MainWindow
         // await 期间用户可能改了选择，必须提前捕获，不能解引用 _repoItem!。
         var item = _repoItem;
         if (item == null) { RepoStatusText.Text = "请先选择一个主题。"; return; }
+        ResetRepoLog();
         try
         {
             var zip = await EnsureRepoPackageAsync(item);
-            var log = new Progress<string>(s => RepoStatusText.Text = s);
+            var log = new Progress<string>(s => { RepoLog(s); RepoStatusText.Text = s; });
             var theme = await ThemeRepositoryService.ImportAsync(zip, item.Name, log);
             LoadThemeLibrary();
             ThemeList.SelectedItem = theme;
@@ -606,11 +627,17 @@ public sealed partial class MainWindow
             _theme = theme;
             RepoStatusText.Text = LocalizationService.Lf("已导入本地主题库：{0}（{1}）；可在 DIY 主题里继续换背景/图标。", theme.Name, theme.Variant);
         }
-        catch (Exception ex) { RepoStatusText.Text = LocalizationService.L("导入失败：") + ex.Message; }
+        catch (Exception ex)
+        {
+            var msg = LocalizationService.L("导入失败：") + ex.Message;
+            RepoLog(msg);
+            RepoStatusText.Text = msg;
+        }
     }
 
     private async void BtnRepoApply_Click(object sender, RoutedEventArgs e)
     {
+        ResetRepoLog();
         try
         {
             var efi = ResolveThemeEfi();
@@ -633,7 +660,9 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            RepoStatusText.Text = LocalizationService.L("应用失败：") + ex.Message;
+            var msg = LocalizationService.L("应用失败：") + ex.Message;
+            RepoLog(msg);
+            RepoStatusText.Text = msg;
             FinishProgress(ThemeProgressBar, ThemeProgressText, false);
         }
     }

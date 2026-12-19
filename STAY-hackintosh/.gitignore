@@ -1,0 +1,16 @@
+# 编译中间产物
+bin/
+obj/
+publish-*/
+
+# 临时调查/探针脚本（一次性排障用，不进仓库）
+engine/tools/_probe_*.py
+engine/tools/_analyze_*.py
+engine/tools/_compare_*.py
+engine/tools/_extract_*.py
+engine/tools/_engine_accuracy_*.py
+engine/tools/_engine_vs_*.py
+engine/tools/_audit_engine_fatal.py
+engine/tools/_audit_genarate_robustness.py
+engine/tools/_audit_igpu_matrix.py
+engine/_upstream_*.py

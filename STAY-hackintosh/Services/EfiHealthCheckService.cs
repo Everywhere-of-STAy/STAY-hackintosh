@@ -60,13 +60,23 @@ public static class EfiHealthCheckService
                 $"当前值：{sbm ?? "（未设置）"}，装机阶段应为 Disabled。",
                 "请手动把 Misc>Security>SecureBootModel 改为 Disabled（改前先备份 config.plist）。"));
 
-        // 2) DmgLoading 必须配合 SBM=Disabled 用 Signed，否则恢复镜像会被拒。
+        // 2) DmgLoading 必须与 SBM 联动：这才是引擎 config_prodigy.py / stick.py 的实际规则。
+        //    旧标准（无脑要求 Signed）与引擎冲突——引擎在 SBM=Disabled 时生成 Any，
+        //    是为了避免 OpenCore 校验恢复镜像 OS.dmg.root_hash 卡 EXITBS:START / Err(0xE)
+        //    （用户实机修复，守卫 _regression_boot.py 明令不可改回 Signed）。
+        //    因此按组合判定：Disabled↔Any、Default↔Signed 都为通过，错配才警告。
         var dmg = Get(root, "Misc", "Security", "DmgLoading") as string;
-        issues.Add(string.Equals(dmg, "Signed", StringComparison.OrdinalIgnoreCase)
-            ? new HealthIssue(HealthSeverity.Ok, "DmgLoading", $"当前值：{dmg}")
-            : new HealthIssue(HealthSeverity.Warning, "DmgLoading 可能导致恢复镜像校验失败",
-                $"当前值：{dmg ?? "（未设置）"}，配合 SecureBootModel=Disabled 时应为 Signed。",
-                "请手动把 Misc>Security>DmgLoading 改为 Signed。"));
+        bool sbmDisabled = string.Equals(sbm, "Disabled", StringComparison.OrdinalIgnoreCase);
+        bool dmgAny = string.Equals(dmg, "Any", StringComparison.OrdinalIgnoreCase);
+        bool dmgSigned = string.Equals(dmg, "Signed", StringComparison.OrdinalIgnoreCase);
+        bool dmgCompatible = (sbmDisabled && dmgAny) || (!sbmDisabled && dmgSigned);
+        issues.Add(dmgCompatible
+            ? new HealthIssue(HealthSeverity.Ok, "DmgLoading 与 SBM 联动",
+                $"当前值：SBM={sbm ?? "（未设置）"}，DmgLoading={dmg}（组合正确）。")
+            : new HealthIssue(HealthSeverity.Warning, "DmgLoading 与 SecureBootModel 不匹配",
+                $"当前值：SBM={sbm ?? "（未设置）"}，DmgLoading={dmg ?? "（未设置）"}；" +
+                "SBM=Disabled 时应为 Any，SBM=Default 时应为 Signed，否则恢复镜像校验会卡 EXITBS。",
+                "请按 SBM 联动修正：Disabled→Any、Default→Signed（改前先备份 config.plist）。"));
 
         // 3) 固件 NVRAM 里曾残留过 Default 时，boot.efi 会覆盖 config 的 Disabled。
         //    STAY 引擎只清 csr-active-config，从不清 secure-boot-model，所以必须显式检查。

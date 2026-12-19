@@ -164,7 +164,9 @@ def cmd_disks(_args):
             "bus": str(d.get("BusType") or ""),
             "serial": str(d.get("SerialNumber") or "").strip(),
             "unique_id": str(d.get("UniqueId") or "").strip(),
-            "is_usb": str(d.get("BusType") or "") == "USB",
+            # 固态移动硬盘走 UASP 时 BusType 报 SCSI，旧版这里是 == "USB" 把它
+            # 从界面隐藏，用户就"选不了本地盘"。改用统一的可移动盘判定。
+            "is_usb": usbwriter.is_removable_bus(d.get("BusType")),
             "eligible": bool(ok),
             "reasons": list(why),
             "via": str(d.get("Via") or ""),
@@ -397,6 +399,16 @@ def cmd_write(args):
     info = apple.local_image(rec)
     if info:
         print(f"OK 使用本地恢复镜像：{info['name']}（按 Apple 签名校验）", flush=True)
+        # 关键：本地镜像也必须像在线镜像一样「先证明可用，再动磁盘」。
+        # 以前本地路径跳过 preflight，直接在格式化后由 copy_local 逐块校验；
+        # 一份损坏的 dmg 会把 U 盘清空后写到 89% 才报「chunk 83/92 fails hash」。
+        # 现在先在碰磁盘前完整校验（含 Apple 签名），坏了就原样退出、U 盘不受影响。
+        print("STEP 在清空 U 盘之前完整校验本地恢复镜像", flush=True)
+        try:
+            verified = apple.verify_local_image(info)
+        except Exception as e:  # noqa: BLE001
+            return _stop(f"本地恢复镜像不可用：{e}。U 盘未被触碰；请重新下载镜像或清空该文件夹改用内置下载。")
+        print(f"OK 本地镜像完整：{verified['bytes'] / GiB:.2f} GB / {verified['chunks']} 块，Apple 签名已验证", flush=True)
     else:
         try:
             info = apple.image_info(args.darwin)

@@ -42,16 +42,14 @@ namespace StayHackintosh
                 StayHackintosh.Services.PerfLog.Mark("MAIN_ENTER");
                 GuardFolderDeployment();
 
-                // 带 --elevated 标记的进程是 runas 拉起的提权实例：先发信号，
-                // 让等待中的普通实例知道接力成功，再走正常启动。
+                // 带 --elevated 标记的进程是 runas 拉起的提权实例。
+                // 确认信号不再在这里发——这里窗口还没建，XAML 激活一旦失败，
+                // 普通实例已经收到信号退出，就变成「两个进程都没窗口」= 打不开。
+                // 信号改由 App.OnLaunched 的首帧 Loaded 回调发（见 App.xaml.cs），
+                // 即「提权窗口真正画出来」后才让普通实例退出。
                 bool elevated = Array.Exists(args, a =>
                     string.Equals(a, "--elevated", StringComparison.OrdinalIgnoreCase));
-                if (elevated)
-                {
-                    SignalElevation();
-                    StayHackintosh.Services.PerfLog.Mark("ELEVATED_INSTANCE_SIGNALLED");
-                }
-                else
+                if (!elevated)
                 {
                     EnsureAdministrator();
                 }
@@ -99,16 +97,24 @@ namespace StayHackintosh
             catch { }
         }
 
-        /// <summary>通知等待中的普通实例：提权进程已经活着并越过解包阶段。</summary>
-        private static void SignalElevation()
+        /// <summary>
+        /// 通知等待中的普通实例：提权进程的首帧已经画出来、窗口真的可见了。
+        /// 由 App.OnLaunched 的 rootEl.Loaded 回调调用——不能在 Main 里过早发，
+        /// 否则 XAML 激活失败时两个进程都没窗口，用户看到「双击没反应」。
+        /// </summary>
+        internal static void SignalElevation()
         {
+            // 幂等：Loaded 回调和超时兜底可能都走到这里，只发一次。
+            if (Interlocked.Exchange(ref _elevationSignalled, 1) != 0) return;
             try
             {
                 using var ev = new EventWaitHandle(false, EventResetMode.AutoReset, ElevationEventName);
                 ev.Set();
+                StayHackintosh.Services.PerfLog.Mark("ELEVATED_WINDOW_SIGNALLED");
             }
             catch (Exception ex) { StayHackintosh.Services.PerfLog.Mark("SIGNAL_FAIL: " + ex.Message); }
         }
+        private static int _elevationSignalled;
 
         /// <summary>
         /// 以普通权限启动后按需提权。

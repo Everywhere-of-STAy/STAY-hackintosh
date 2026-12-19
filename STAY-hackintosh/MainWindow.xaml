@@ -592,11 +592,29 @@
 
                     <Border Style="{StaticResource CompactCardStyle}">
                         <StackPanel Spacing="6">
-                            <TextBlock x:Name="BuildProgressText" Text="准备中…" FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BuildProgressText" Grid.Column="0" Text="准备中…" FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <Button x:Name="BuildLogToggle" Grid.Column="1" Visibility="Collapsed"
+                                        Style="{StaticResource ProgressLogToggleStyle}" Click="ProgressLogToggle_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <TextBlock Text="查看日志" FontSize="12" VerticalAlignment="Center" />
+                                        <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
                             <ProgressBar x:Name="BuildProgressBar" Minimum="0" Maximum="100"
                                          Height="6" IsIndeterminate="True" Visibility="Collapsed" />
-                            <TextBlock x:Name="BuildLogText" Visibility="Collapsed" Text="" />
+                            <Border x:Name="BuildLogPanel" Visibility="Collapsed" Style="{StaticResource ProgressLogPanelStyle}">
+                                <ScrollViewer x:Name="BuildLogScroll" Style="{StaticResource ProgressLogScrollStyle}">
+                                    <TextBlock x:Name="BuildLogText" Text="" Style="{StaticResource ProgressLogTextStyle}" />
+                                </ScrollViewer>
+                            </Border>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -617,8 +635,27 @@
                             </StackPanel>
                             <ProgressBar x:Name="SysDriverProgressBar" Minimum="0" Maximum="100"
                                          Height="6" Visibility="Collapsed" />
-                            <TextBlock x:Name="SysDriverProgressText" FontSize="12" TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="SysDriverProgressText" Grid.Column="0" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="" />
+                                <Button x:Name="SysDriverLogToggle" Grid.Column="1" Visibility="Collapsed"
+                                        Style="{StaticResource ProgressLogToggleStyle}" Click="ProgressLogToggle_Click"
+                                        VerticalAlignment="Top">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <TextBlock Text="查看日志" FontSize="12" VerticalAlignment="Center" />
+                                        <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                            <Border x:Name="SysDriverLogPanel" Visibility="Collapsed" Style="{StaticResource ProgressLogPanelStyle}">
+                                <ScrollViewer x:Name="SysDriverLogScroll" Style="{StaticResource ProgressLogScrollStyle}">
+                                    <TextBlock x:Name="SysDriverLogText" Text="" Style="{StaticResource ProgressLogTextStyle}" />
+                                </ScrollViewer>
+                            </Border>
                         </StackPanel>
                     </Border>
 
@@ -626,8 +663,6 @@
                         <StackPanel x:Name="SysDriverHost" Spacing="10" />
                     </Border>
 
-                    <!-- 原始输出仅内部留存，界面只显示上方进度条与阶段提示 -->
-                    <TextBlock x:Name="SysDriverLogText" Visibility="Collapsed" Text="" />
                 </StackPanel>
 
 
@@ -739,9 +774,27 @@
 
                     <Border Style="{StaticResource CompactCardStyle}">
                         <StackPanel Spacing="6">
-                            <TextBlock x:Name="UsbProgressText" Text="准备中…" FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <TextBlock x:Name="UsbLogText" Visibility="Collapsed" Text="" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="UsbProgressText" Grid.Column="0" Text="准备中…" FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <Button x:Name="UsbLogToggle" Grid.Column="1" Visibility="Collapsed"
+                                        Style="{StaticResource ProgressLogToggleStyle}" Click="ProgressLogToggle_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <TextBlock Text="查看日志" FontSize="12" VerticalAlignment="Center" />
+                                        <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                            <Border x:Name="UsbLogPanel" Visibility="Collapsed" Style="{StaticResource ProgressLogPanelStyle}">
+                                <ScrollViewer x:Name="UsbLogScroll" Style="{StaticResource ProgressLogScrollStyle}">
+                                    <TextBlock x:Name="UsbLogText" Text="" Style="{StaticResource ProgressLogTextStyle}" />
+                                </ScrollViewer>
+                            </Border>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -827,11 +880,29 @@
 
                     <Border Style="{StaticResource CompactCardStyle}">
                         <StackPanel Spacing="6">
-                            <TextBlock x:Name="SsdtProgressText" Text="准备中…" FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="SsdtProgressText" Grid.Column="0" Text="准备中…" FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <Button x:Name="SsdtLogToggle" Grid.Column="1" Visibility="Collapsed"
+                                        Style="{StaticResource ProgressLogToggleStyle}" Click="ProgressLogToggle_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <TextBlock Text="查看日志" FontSize="12" VerticalAlignment="Center" />
+                                        <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
                             <ProgressBar x:Name="SsdtProgressBar" Minimum="0" Maximum="100"
                                          Height="6" IsIndeterminate="True" Visibility="Collapsed" />
-                            <TextBlock x:Name="SsdtLogText" Visibility="Collapsed" Text="" />
+                            <Border x:Name="SsdtLogPanel" Visibility="Collapsed" Style="{StaticResource ProgressLogPanelStyle}">
+                                <ScrollViewer x:Name="SsdtLogScroll" Style="{StaticResource ProgressLogScrollStyle}">
+                                    <TextBlock x:Name="SsdtLogText" Text="" Style="{StaticResource ProgressLogTextStyle}" />
+                                </ScrollViewer>
+                            </Border>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -1137,6 +1208,18 @@
                                                  Height="6" Visibility="Collapsed" />
                                     <TextBlock x:Name="RepoStatusText" FontSize="12" TextWrapping="Wrap"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <Button x:Name="RepoLogToggle" HorizontalAlignment="Right" Visibility="Collapsed"
+                                            Style="{StaticResource ProgressLogToggleStyle}" Click="ProgressLogToggle_Click">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <TextBlock Text="查看日志" FontSize="12" VerticalAlignment="Center" />
+                                            <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Border x:Name="RepoLogPanel" Visibility="Collapsed" Style="{StaticResource ProgressLogPanelStyle}">
+                                        <ScrollViewer x:Name="RepoLogScroll" Style="{StaticResource ProgressLogScrollStyle}">
+                                            <TextBlock x:Name="RepoLogText" Text="" Style="{StaticResource ProgressLogTextStyle}" />
+                                        </ScrollViewer>
+                                    </Border>
                                 </StackPanel>
                             </Border>
                         </Grid>
@@ -1144,11 +1227,29 @@
 
                     <Border Style="{StaticResource CompactCardStyle}">
                         <StackPanel Spacing="6">
-                            <TextBlock x:Name="ThemeProgressText" Text="准备中…" FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ThemeProgressText" Grid.Column="0" Text="准备中…" FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <Button x:Name="ThemeLogToggle" Grid.Column="1" Visibility="Collapsed"
+                                        Style="{StaticResource ProgressLogToggleStyle}" Click="ProgressLogToggle_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <TextBlock Text="查看日志" FontSize="12" VerticalAlignment="Center" />
+                                        <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
                             <ProgressBar x:Name="ThemeProgressBar" Minimum="0" Maximum="100"
                                          Height="6" IsIndeterminate="True" Visibility="Collapsed" />
-                            <TextBlock x:Name="ThemeLogText" Visibility="Collapsed" Text="" />
+                            <Border x:Name="ThemeLogPanel" Visibility="Collapsed" Style="{StaticResource ProgressLogPanelStyle}">
+                                <ScrollViewer x:Name="ThemeLogScroll" Style="{StaticResource ProgressLogScrollStyle}">
+                                    <TextBlock x:Name="ThemeLogText" Text="" Style="{StaticResource ProgressLogTextStyle}" />
+                                </ScrollViewer>
+                            </Border>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -1215,7 +1316,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="目标 U 盘（只显示 USB 磁盘；禁止选择系统盘）" FontWeight="SemiBold" />
+                            <TextBlock Text="目标 U 盘（显示移动硬盘/固态移动硬盘；禁止选择系统盘）" FontWeight="SemiBold" />
                             <Button x:Name="BtnRefreshDisks" Grid.Column="1" Content="刷新磁盘" Click="BtnRefreshDisks_Click" />
                         </Grid>
                         <ListView x:Name="StickDiskList" SelectionMode="Single" MaxHeight="170"
@@ -1254,11 +1355,20 @@
                             <ProgressBar x:Name="StickProgressBar" Minimum="0" Maximum="100" Height="6" />
                             <TextBlock x:Name="StickSpeedText" FontSize="12" TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="" />
+                            <Button x:Name="StickLogToggle" HorizontalAlignment="Right" Visibility="Collapsed"
+                                    Style="{StaticResource ProgressLogToggleStyle}" Click="ProgressLogToggle_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <TextBlock Text="查看日志" FontSize="12" VerticalAlignment="Center" />
+                                    <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Border x:Name="StickLogPanel" Visibility="Collapsed" Style="{StaticResource ProgressLogPanelStyle}">
+                                <ScrollViewer x:Name="StickLogScroll" Style="{StaticResource ProgressLogScrollStyle}">
+                                    <TextBlock x:Name="StickLogText" Text="" Style="{StaticResource ProgressLogTextStyle}" />
+                                </ScrollViewer>
+                            </Border>
                         </StackPanel>
                     </Border>
-
-                    <!-- 原始输出仅内部留存，界面只显示上方进度条与阶段提示 -->
-                    <TextBlock x:Name="StickLogText" Visibility="Collapsed" Text="" />
                 </StackPanel>
 
 

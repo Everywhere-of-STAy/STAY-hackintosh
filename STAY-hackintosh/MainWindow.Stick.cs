@@ -186,7 +186,7 @@ public sealed partial class MainWindow
         StickDiskList.ItemsSource = disks.Where(d => d.IsUsb).ToList();
         _stickDisksLoaded = true;
         StickDiskHint.Text = disks.Any(d => !d.IsUsb)
-            ? "已隐藏非 USB 磁盘（系统盘不可选）。"
+            ? "已隐藏内置磁盘（系统盘不可选）；U 盘和移动硬盘均可选。"
             : "";
     }
 
@@ -245,12 +245,12 @@ public sealed partial class MainWindow
             AppThemeService.WriteDiag("PickFolder hwnd: " + ex);
         }
 
-        // 主路径：Win32 经典对话框，稳定可靠。它是模态的，放线程池避免阻塞 UI。
+        // 主路径：Win32 经典对话框，在专用 STA 线程上跑（线程池 MTA 会让对话框静默不弹）。
         if (hwnd != IntPtr.Zero)
         {
             try
             {
-                var (shown, path) = await Task.Run(() => Win32FolderPicker.TryPick(hwnd));
+                var (shown, path) = await Win32FolderPicker.TryPickStaAsync(hwnd);
                 if (shown) return path; // 对话框弹出过：选定路径或用户取消，都不再弹后备
             }
             catch (Exception ex)
