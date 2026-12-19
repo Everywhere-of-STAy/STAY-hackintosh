@@ -291,6 +291,7 @@
  "请先选择主题文件夹或 zip。": "Select a theme folder or zip first.",
  "请先选择包含 EFI 子文件夹的目录。": "Select a folder containing an EFI subfolder first.",
  "请查看下方日志。": "See the log below.",
+ "失败原因：": "Failure reason: ",
  "读取失败，详情见日志。": "Read failed; see the log for details.",
  "读取系统信息…": "Reading system info…",
  "调用 STAY EFI 引擎生成可直接使用的 OpenCore EFI 目录。": "Call STAY EFI 引擎to generate a ready-to-use OpenCore EFI folder.",

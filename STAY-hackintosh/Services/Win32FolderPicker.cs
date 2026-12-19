@@ -75,6 +75,15 @@ internal static class Win32FolderPicker
         [MarshalAs(UnmanagedType.LPWStr)] string pszPath, IntPtr pbc, ref Guid riid, out IShellItem ppv);
 
     [DllImport("ole32.dll")]
+    private static extern int CoInitializeEx(IntPtr pvReserved, uint dwCoInit);
+
+    [DllImport("ole32.dll")]
+    private static extern void CoUninitialize();
+
+    private const uint COINIT_APARTMENTTHREADED = 0x00000002;
+    private const int RPC_E_CHANGED_MODE = unchecked((int)0x80010106);
+
+    [DllImport("ole32.dll")]
     private static extern int CoCreateInstance(ref Guid rclsid, IntPtr pUnkOuter, uint dwClsContext,
         ref Guid riid, out IFileOpenDialog ppv);
 
@@ -88,6 +97,12 @@ internal static class Win32FolderPicker
         IFileOpenDialog? dialog = null;
         IShellItem? result = null;
         IntPtr namePtr = IntPtr.Zero;
+        // IFileOpenDialog 必须在 STA 里创建。调用方把它丢进 Task.Run（线程池默认
+        // MTA），MTA 下 CoCreateInstance 常失败或对话框静默不弹——这正是「浏览…
+        // 点了没反应 / 选不了本地目录」的根因。这里显式初始化 STA；若线程已是
+        // STA（CoInitializeEx 返回 RPC_E_CHANGED_MODE）则不重复释放。
+        int coInitHr = CoInitializeEx(IntPtr.Zero, COINIT_APARTMENTTHREADED);
+        bool ownsApartment = coInitHr == S_OK;
         try
         {
             var iid = IID_IFileOpenDialog;
@@ -127,6 +142,7 @@ internal static class Win32FolderPicker
             if (namePtr != IntPtr.Zero) Marshal.FreeCoTaskMem(namePtr);
             if (result != null) Marshal.ReleaseComObject(result);
             if (dialog != null) Marshal.ReleaseComObject(dialog);
+            if (ownsApartment) CoUninitialize();
         }
     }
 }

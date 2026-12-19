@@ -831,8 +831,14 @@ class ConfigProdigy:
             hardware_report, macos_version, needs_oclp, kexts, config)
         config["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]["csr-active-config"] = self.utils.hex_to_bytes(
             self.csr_active_config(modern_nvidia_gpus, macos_version))
+        # 固件 NVRAM 里若残留过 secure-boot-model（以前用别的 EFI 启过机），
+        # boot.efi 会读它并覆盖 config 里的 Disabled，重新开启 root_hash 校验，
+        # 卡在 EXITBS:START。必须在 Delete 里显式清掉——只生成 EFI 不走 U 盘
+        # 流程的用户也需要这一项，故放在生成源头（U 盘兜底 stick.py 里另有一份）。
         config["NVRAM"]["Delete"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"].append(
             "csr-active-config")
+        config["NVRAM"]["Delete"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"].append(
+            "secure-boot-model")
         config["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]["prev-lang:kbd"] = self.utils.hex_to_bytes(
             "")
 
@@ -845,6 +851,11 @@ class ConfigProdigy:
         if self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("25.0.0"):
             config["UEFI"]["APFS"]["EnableJumpstart"] = False
         config["UEFI"]["APFS"]["MinDate"] = config["UEFI"]["APFS"]["MinVersion"] = -1
+        # 官方针对 EB|LD:OFS / Err(0xE) / EXITBS 的 UEFI 侧修复项。
+        # 此前只有 U 盘写入 stick.py 兜底，直接生成 EFI 的用户拿不到，
+        # 诊断页因此亮红灯。放在生成源头，覆盖所有产出路径。
+        config["UEFI"]["APFS"]["JumpstartHotPlug"] = True
+        config["UEFI"]["Output"]["ProvideConsoleGop"] = True
         config["UEFI"]["Drivers"] = self.load_drivers(hardware_report.get("BIOS").get(
             "Firmware Type"), hardware_report.get("CPU").get("Codename"), macos_version, config["Misc"]["Boot"]["PickerMode"])
         config["UEFI"]["Input"]["KeySupport"] = hardware_report.get(

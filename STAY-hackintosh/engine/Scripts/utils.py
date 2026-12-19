@@ -23,10 +23,17 @@ def pci_did(value):
     text = value.strip()
     if not text:
         return ""
-    # '1002-73DF' / '1002:73DF' → 取最后一段；裸 '73DF' 原样。
-    # 兼容带子系统 ID 的 '1002-73DF-00'：取符合 4 位 hex 的最后一段。
+    # '1002-73DF' / '1002:73DF' → 取第 2 段（device ID）；裸 '73DF' 原样。
+    # 兼容带子系统 ID 的三段式 '1002-73DF-00' / '8086-7D67-0000'：
+    # device ID 永远是 vendor 之后的第 2 段。旧逻辑从最后一段倒着找，
+    # 子系统 ID 恰好是 4 位 hex（如 0000）时会把 '8086-7D67-0000' 误读成
+    # '0000'，导致 Core Ultra 7 255HX 的 7D67 核显进不了支持列表、被判
+    # "系统不支持"。改为优先取第 2 段，仅当只有 1 段时才取它本身。
     segments = [s.strip().upper() for s in text.replace(":", "-").split("-")]
-    for seg in reversed(segments):
+    if len(segments) >= 2 and re.fullmatch(r"[0-9A-F]{4}", segments[1]):
+        return segments[1]
+    # 单段裸 ID，或第 2 段不是 4 位 hex 时，退回找第一个符合的 4 位 hex 段。
+    for seg in segments:
         if re.fullmatch(r"[0-9A-F]{4}", seg):
             return seg
     return ""

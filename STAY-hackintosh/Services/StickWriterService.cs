@@ -212,14 +212,46 @@ public static class StickWriterService
     private static async Task<int> RunAsync(
         string exe, string args, string dir, IProgress<string> log, CancellationToken ct)
     {
+        // 用锁保护输出缓存：OutputDataReceived / ErrorDataReceived 是线程池回调，
+        // 进程退出时最后几行（尤其 STOP <失败原因>）常因异步flush竞态丢失，
+        // 导致界面显示「制作失败 / 请查看下方日志」而日志区一片空白。
+        var lines = new System.Collections.Generic.List<string>();
+        var gate = new object();
+        void Collect(string? s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return;
+            lock (gate) { lines.Add(s.TrimEnd()); }
+            log.Report(s);
+        }
         using var p = new Process { StartInfo = NewPsi(exe, args, dir) };
-        p.OutputDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) log.Report(e.Data); };
-        p.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) log.Report(e.Data); };
+        p.OutputDataReceived += (_, e) => Collect(e.Data);
+        p.ErrorDataReceived += (_, e) => Collect(e.Data);
         p.Start();
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
         try { await p.WaitForExitAsync(ct); }
         catch (OperationCanceledException) { try { p.Kill(entireProcessTree: true); } catch { } throw; }
+        // 等异步读取真正排空，避免最后几行还没进缓存。
+        try { p.WaitForExit(2000); } catch { /* 已退出 */ }
+
+        if (p.ExitCode != 0)
+        {
+            // 从缓存里挑出最能说明失败原因的一行，补发到日志（若之前已显示则跳过重复）。
+            string[] keys = { "STOP ", "FAIL_CHECK ", "FAIL_FORMAT ", "Error:", "Exception:", "Traceback" };
+            string? reason = null;
+            lock (gate)
+            {
+                foreach (var key in keys)
+                {
+                    reason = lines.LastOrDefault(l => l.StartsWith(key, StringComparison.OrdinalIgnoreCase));
+                    if (!string.IsNullOrWhiteSpace(reason)) break;
+                }
+                if (string.IsNullOrWhiteSpace(reason))
+                    reason = lines.LastOrDefault(l => !l.StartsWith("PHASE ") && !l.StartsWith("PROGRESS "));
+            }
+            if (!string.IsNullOrWhiteSpace(reason))
+                log.Report(LocalizationService.L("失败原因：") + reason);
+        }
         return p.ExitCode;
     }
 }

@@ -256,6 +256,7 @@
  "请先选择主题文件夹或 zip。": "Choisissez un dossier ou zip de thème.",
  "请先选择包含 EFI 子文件夹的目录。": "Choisissez un dossier contenant un sous-dossier EFI.",
  "请查看下方日志。": "Consultez le log ci-dessous.",
+ "失败原因：": "Raison de l'échec : ",
  "读取失败，详情见日志。": "Échec de lecture, détails dans le log.",
  "读取系统信息…": "Lecture des informations système…",
  "调用 STAY EFI 引擎生成可直接使用的 OpenCore EFI 目录。": "Appelle STAY EFI 引擎pour générer un dossier OpenCore EFI directement utilisable.",

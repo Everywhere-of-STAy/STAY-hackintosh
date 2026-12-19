@@ -372,7 +372,18 @@ public sealed partial class MainWindow
             {
                 StickLog(LocalizationService.Lf("制作失败（退出码 {0}）。", code));
                 StickPhaseText.Text = LocalizationService.L("制作失败");
-                StickSpeedText.Text = LocalizationService.L("请查看下方日志。");
+                // 把日志里最后一条「失败原因」直接顶到视线焦点，别让用户对着
+                // 「请查看下方日志」却看到一片空白（异步输出竞态曾吞掉 STOP 行）。
+                var reasonLine = (StickLogText.Text ?? "")
+                    .Split('\n')
+                    .Select(l => l.Trim())
+                    .LastOrDefault(l => l.StartsWith(LocalizationService.L("失败原因："), StringComparison.Ordinal)
+                                     || l.StartsWith("STOP ", StringComparison.Ordinal)
+                                     || l.StartsWith("FAIL_CHECK ", StringComparison.Ordinal)
+                                     || l.StartsWith("FAIL_FORMAT ", StringComparison.Ordinal));
+                StickSpeedText.Text = string.IsNullOrWhiteSpace(reasonLine)
+                    ? LocalizationService.L("请查看下方日志。")
+                    : reasonLine;
             }
         }
         catch (OperationCanceledException) { StickLog(LocalizationService.L("已取消。")); StickPhaseText.Text = LocalizationService.L("已取消"); }

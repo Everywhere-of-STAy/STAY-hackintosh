@@ -170,8 +170,20 @@ class ResourceFetcher:
                 print("Failed to fetch content from {}. Retrying...".format(resource_url))
                 continue
 
-            with open(destination_path, "wb") as local_file:
-                downloaded_hash = self._download_with_progress(response, local_file)
+            # 传输中超时/断流必须本地兜住并重试：以前异常直接冒泡，
+            # 生成 EFI 会「卡在准备引导和驱动」后整个崩掉，界面无任何重试提示。
+            try:
+                with open(destination_path, "wb") as local_file:
+                    downloaded_hash = self._download_with_progress(response, local_file)
+            except Exception as error:  # noqa: BLE001 - 任何传输异常都换源重试
+                print("  [网络] 传输中断（{}），切换节点重试…".format(type(error).__name__))
+                try:
+                    response.close()
+                except Exception:
+                    pass
+                if os.path.exists(destination_path):
+                    os.remove(destination_path)
+                continue
 
             if os.path.exists(destination_path) and os.path.getsize(destination_path) > 0:
                 if sha256_hash:
