@@ -1,7 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Threading;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -23,23 +25,89 @@ namespace StayHackintosh
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 
+        // 提权接力确认信号：提权进程跑到这里就 Set，正在等待的普通进程才肯退出。
+        // 用「全局命名事件」而非进程退出码——runas 在 UAC 确认前 Process 就已存在，
+        // 靠 HasExited 判断会误判；事件由提权进程真正进入 Main 时才触发，是可靠的
+        // 「新进程活着并已越过解包阶段」信号。
+        private const string ElevationEventName = @"Local\STAY-hackintosh-elevated";
+
         [STAThread]
         private static void Main(string[] args)
         {
-            StayHackintosh.Services.PerfLog.Mark("MAIN_ENTER");
-            GuardFolderDeployment();
-            EnsureAdministrator();
-            WinRT.ComWrappersSupport.InitializeComWrappers();
-            StayHackintosh.Services.PerfLog.Mark("COMWRAPPERS_DONE");
-
-            Application.Start(p =>
+            // 最外层兜底：解包 / 提权 / COM 初始化 / XAML 激活任何一步抛异常，
+            // 旧代码只会静默退出（WinExe 无控制台）→ 用户看到「双击没反应」。
+            // 这里用 MessageBox 直接把错误摆到用户面前，并落盘 crash.log 供排查。
+            try
             {
-                var context = new DispatcherQueueSynchronizationContext(
-                    DispatcherQueue.GetForCurrentThread());
-                System.Threading.SynchronizationContext.SetSynchronizationContext(context);
-                new App();
-            });
-            StayHackintosh.Services.PerfLog.Mark("MAIN_EXIT");
+                StayHackintosh.Services.PerfLog.Mark("MAIN_ENTER");
+                GuardFolderDeployment();
+
+                // 带 --elevated 标记的进程是 runas 拉起的提权实例：先发信号，
+                // 让等待中的普通实例知道接力成功，再走正常启动。
+                bool elevated = Array.Exists(args, a =>
+                    string.Equals(a, "--elevated", StringComparison.OrdinalIgnoreCase));
+                if (elevated)
+                {
+                    SignalElevation();
+                    StayHackintosh.Services.PerfLog.Mark("ELEVATED_INSTANCE_SIGNALLED");
+                }
+                else
+                {
+                    EnsureAdministrator();
+                }
+
+                WinRT.ComWrappersSupport.InitializeComWrappers();
+                StayHackintosh.Services.PerfLog.Mark("COMWRAPPERS_DONE");
+
+                Application.Start(p =>
+                {
+                    var context = new DispatcherQueueSynchronizationContext(
+                        DispatcherQueue.GetForCurrentThread());
+                    System.Threading.SynchronizationContext.SetSynchronizationContext(context);
+                    new App();
+                });
+                StayHackintosh.Services.PerfLog.Mark("MAIN_EXIT");
+            }
+            catch (Exception ex)
+            {
+                WriteCrash("MAIN", ex);
+                // WinExe 没有控制台，不弹窗用户就只会看到「双击没反应」。
+                try
+                {
+                    MessageBoxW(IntPtr.Zero,
+                        "启动失败，错误信息如下：\n\n" + ex.Message +
+                        "\n\n详细日志已写入：\n" + CrashLogPath +
+                        "\n\n建议：右键「以管理员身份运行」，并把日志发给开发者。",
+                        "STAY-hackintosh 启动失败", 0x10);
+                }
+                catch { /* 连 MessageBox 都失败时已无能为力，日志至少留下 */ }
+            }
+        }
+
+        private static string CrashLogPath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "STAY-hackintosh", "crash.log");
+
+        private static void WriteCrash(string stage, Exception ex)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(CrashLogPath)!);
+                File.AppendAllText(CrashLogPath,
+                    DateTime.Now.ToString("u") + " [" + stage + "]\n" + ex + "\n\n");
+            }
+            catch { }
+        }
+
+        /// <summary>通知等待中的普通实例：提权进程已经活着并越过解包阶段。</summary>
+        private static void SignalElevation()
+        {
+            try
+            {
+                using var ev = new EventWaitHandle(false, EventResetMode.AutoReset, ElevationEventName);
+                ev.Set();
+            }
+            catch (Exception ex) { StayHackintosh.Services.PerfLog.Mark("SIGNAL_FAIL: " + ex.Message); }
         }
 
         /// <summary>
@@ -48,8 +116,15 @@ namespace StayHackintosh
         /// manifest 声明 asInvoker，是为了避免标准账户 / 关闭 UAC 的电脑上
         /// Windows 直接拒绝整个 exe（弹「此应用无法在你的电脑上运行」）。
         /// 本工具的采集 ACPI、写启动盘、挂载 EFI 分区确实需要管理员权限，
-        /// 所以这里检测一次：不是管理员就用 runas 重启自身并弹一次 UAC；
-        /// 用户拒绝 UAC 时仍以普通权限进主界面（仅写盘等功能会提示）。
+        /// 所以这里检测一次：不是管理员就用 runas 重启自身并弹一次 UAC。
+        ///
+        /// 关键修复（v1.0.4）：旧代码 Process.Start 后立即 Environment.Exit(0)
+        /// 自杀，把「是否还能看到界面」全押在提权进程一定能起来上。而提权进程
+        /// 是单文件、要再次解包 244 MB，期间无窗口；一旦 UAC 被拦截 / 解包失败 /
+        /// 被杀软删文件，提权进程无声崩溃，用户看到的就是「双击没反应」。
+        /// 现在改为「协作式接力」：普通实例等待提权进程的确认事件，只有确认
+        /// 提权进程真的越过解包、进入 Main，才退出；超时或被拒则保留自己继续运行。
+        /// 这样最坏情况也只是「普通权限进主界面」，而不是「什么都没有」。
         /// </summary>
         private static void EnsureAdministrator()
         {
@@ -62,20 +137,34 @@ namespace StayHackintosh
                 var exe = Environment.ProcessPath;
                 if (string.IsNullOrEmpty(exe)) return;
 
+                // 先建事件再拉起进程，避免竞态：提权进程可能在我们 WaitOne 之前就 Set。
+                using var elevated = new EventWaitHandle(false, EventResetMode.AutoReset, ElevationEventName);
                 var psi = new ProcessStartInfo
                 {
                     FileName = exe,
+                    Arguments = "--elevated",
                     UseShellExecute = true,
                     Verb = "runas"
                 };
                 Process.Start(psi);
-                // 提权实例已启动；当前普通权限实例直接退出，避免开两个窗口。
-                Environment.Exit(0);
+                StayHackintosh.Services.PerfLog.Mark("ELEVATION_STARTED_WAITING");
+
+                // 首次解包 244 MB 可能要 20-45 秒，给足 90 秒；期间本实例保持存活，
+                // 用户即使没看到 UAC 也仍有一个窗口最终会出现（普通权限）。
+                bool confirmed = elevated.WaitOne(TimeSpan.FromSeconds(90));
+                if (confirmed)
+                {
+                    StayHackintosh.Services.PerfLog.Mark("ELEVATION_CONFIRMED_EXIT");
+                    Environment.Exit(0);
+                }
+                // 超时 / UAC 被拒：保留当前实例继续，绝不留下「无窗口」的沉默。
+                StayHackintosh.Services.PerfLog.Mark("ELEVATION_TIMEOUT_KEEP_RUNNING");
             }
-            catch
+            catch (Exception ex)
             {
-                // 用户点了 UAC 的「否」，或策略禁止提权：保留普通权限实例继续运行。
-                StayHackintosh.Services.PerfLog.Mark("ELEVATION_DECLINED");
+                // 用户点了「否」或策略禁止提权：保留普通权限实例继续运行。
+                // 不开弹窗——UAC 被拒是用户主动选择，弹窗反而打扰；但落盘便于排查。
+                StayHackintosh.Services.PerfLog.Mark("ELEVATION_DECLINED: " + ex.Message);
             }
         }
 
