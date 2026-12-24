@@ -106,7 +106,11 @@ public sealed partial class MainWindow
         _smbiosCombo = new ComboBox { MinWidth = 420 };
         foreach (var item in plan.SmbiosOptions) _smbiosCombo.Items.Add(item);
         var smbiosIndex = plan.SmbiosOptions.FindIndex(s => s.Name == plan.Smbios);
-        _baselineSmbios = plan.Smbios;
+        // 基线统一取引擎施加自定义前的推荐值（custom_baseline），不能取应用后的结果：
+        // 否则下一次 CollectCustomOptions 会把用户改动从 --options 里抹掉，重算时
+        // 引擎按硬件重推，SMBIOS / Kext / ACPI 补丁全被悄悄改回去。
+        _baselineSmbios = string.IsNullOrWhiteSpace(plan.CustomBaseline.Smbios)
+            ? plan.Smbios : plan.CustomBaseline.Smbios;
         _smbiosSelected = plan.Smbios;
         _suppressCustomEvents = true;
         _smbiosCombo.SelectedIndex = smbiosIndex;
@@ -143,7 +147,9 @@ public sealed partial class MainWindow
                 Margin = new Thickness(10, 0, 0, 0)
             };
             ToolTipService.SetToolTip(box, kext.Description);
-            _kextChecks.Add((box, kext.Name, kext.Checked));
+            var kextInitial = plan.CustomBaseline.Kexts.TryGetValue(kext.Name, out var baseChecked)
+                ? baseChecked : kext.Checked;
+            _kextChecks.Add((box, kext.Name, kextInitial));
             KextPanel.Children.Add(box);
         }
 
@@ -157,7 +163,9 @@ public sealed partial class MainWindow
                 IsChecked = patch.Checked,
                 Margin = new Thickness(10, 0, 0, 0)
             };
-            _patchChecks.Add((box, patch.Name, patch.Checked));
+            var patchInitial = plan.CustomBaseline.AcpiPatches.TryGetValue(patch.Name, out var baseChecked)
+                ? baseChecked : patch.Checked;
+            _patchChecks.Add((box, patch.Name, patchInitial));
             AcpiPanel.Children.Add(box);
         }
     }

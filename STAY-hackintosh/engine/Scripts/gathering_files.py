@@ -194,14 +194,7 @@ class gatheringFiles:
         return name
 
     def _release_info(self, owner, repo):
-        """优先用 GitHub 接口读 release（不受页面改版影响），失败再抓页面。"""
-        try:
-            from STAY_net import net_accel  # noqa: PLC0415 - 引擎初始化后才在 sys.path 中
-            data = net_accel._api_latest_release(self.github, owner, repo)
-            if data and data.get("assets"):
-                return data
-        except Exception as exc:  # noqa: BLE001 - 接口不通就走页面
-            print("[元数据] {} 接口查询失败：{}".format(repo, exc))
+        """走 GitHub 页面读 release（无 API 额度限制，请求由统一加速层接管）。"""
         try:
             return self.github.get_latest_release(owner, repo)
         except Exception as exc:  # noqa: BLE001 - 单个仓库失败不影响其它驱动
@@ -599,9 +592,13 @@ class gatheringFiles:
         kernels = " ".join(str(p.get("MinKernel", "")) for p in patches)
         has_core = "cpuid_cores_per_package" in comments
         has_tahoe = "25.4.0" in kernels or "26.4" in comments
-        # 上游若无 Tahoe 修订（例如旧版 plist），只要有核心数补丁仍可用，
-        # 因为 Tahoe 修订是增强项、核心数补丁才是 Zen 能否启动的必需项。
-        return has_core
+        # Tahoe 修订（MinKernel 25.4.0 的 0x490 补丁）不是增强项：
+        # AMD-OSX/AMD_Vanilla PR #215 证实 Darwin 25.4.0 的 thread 结构偏移
+        # 从 0x488 移到 0x490，老补丁的 0x480 掩码匹配不到就 immediate panic
+        # on boot。上游若回退/缓存到无此修订的旧列表（如 26 条），26.4+ 的
+        # Zen 机器必 panic，必须判残缺走内置 27 条副本兜底。核心数补丁同样
+        # 是 Zen 启动必需项，两者缺一不可。
+        return has_core and has_tahoe
 
     def _bundled_amd_patches(self):
         """读取随引擎打包的 AMD Vanilla patches.plist 副本。"""

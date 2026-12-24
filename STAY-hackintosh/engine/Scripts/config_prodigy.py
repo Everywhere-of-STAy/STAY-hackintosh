@@ -10,6 +10,41 @@ from Scripts import gathering_files
 from Scripts import smbios
 from Scripts import utils
 import random
+import re
+
+# ── 移植自 nullmoth/1401 policy.py 的实证判定 ──────────────────────────────
+# 1401 用数百份真机启动日志统计出 EXITBS:START / EB.MM.AKM 的 CPU 分类规律，
+# 这些判定比芯片组名称切片更可靠（Hardware Sniffer 常把 AM4/AM5 芯片组读成 "AMD"）。
+AMD_1401_DEVMMIO_ON = {"TRX40", "TRX50"}
+AMD_1401_SVM_ON = {"AM1", "A68H", "A75", "A78", "A85X", "A88X", "A320", "B350", "X370", "X399"}
+_ZEN45_CODENAMES = ("raphael", "phoenix", "hawk point", "dragon range", "granite ridge",
+                    "strix", "krackan", "fire range")
+_ZEN45_NAME = re.compile(
+    r"Ryzen AI\b|Ryzen [3579] (?:[79]\d\d0(?:X3D|X|F)?|8\d00[FG])\b|"
+    r"Ryzen [3579] [78]\d[45]\d(?:HX3D|HX|HS|H|U)\b", re.I)
+_INTEL_HYBRID_CODENAMES = ("meteor lake", "arrow lake", "lunar lake", "alder lake", "raptor lake")
+_INTEL_HYBRID_NAME = re.compile(r"Core\(TM\) Ultra|1[234]th Gen.*Core\(TM\)", re.I)
+# 扫描缺 Codename 时按型号串识别 Arrow Lake（Core Ultra 200 桌面/移动，200V 为 Lunar Lake 排除）。
+# 取自 1401 efi_rules.ARROW_LAKE_NAME，避免 225F/265KF/255HX 等无代号时漏判 MMIO 与 CTR 规则。
+ARROW_LAKE_NAME = re.compile(r"Core\(TM\) Ultra [3579] 2\d\d(?:K|KF|F|T|H|HX|U)?(?: Plus)?\b(?!V)")
+
+
+def is_zen4_or_later(cpu):
+    """按代号或型号名判定 Zen 4 / Zen 5（1401 policy.is_zen4_or_later）。"""
+    code = str((cpu or {}).get("Codename") or "").lower()
+    if any(c in code for c in _ZEN45_CODENAMES):
+        return True
+    return bool(_ZEN45_NAME.search(str((cpu or {}).get("Processor Name") or "")))
+
+
+def is_intel_hybrid(cpu):
+    """按代号或品牌串判定 Intel 混合架构 P/E 核（1401 policy.is_intel_hybrid）。"""
+    if (cpu or {}).get("Manufacturer") != "Intel":
+        return False
+    code = str((cpu or {}).get("Codename") or "").lower()
+    if any(c in code for c in _INTEL_HYBRID_CODENAMES):
+        return True
+    return bool(_INTEL_HYBRID_NAME.search(str((cpu or {}).get("Processor Name") or "")))
 
 
 class ConfigProdigy:
@@ -777,6 +812,21 @@ class ConfigProdigy:
             if kexts[kext_data.kext_index_by_name["WhateverGreen"]].checked:
                 boot_args.append("gfxrst=4")
 
+        # 1401 tahoe-intel-bt / tahoe-sbvmm（Dortania Tahoe 页 + RestrictEvents 上游）：
+        # Tahoe 蓝牙栈需要 -ibtcompatbeta；revpatch=sbvmm 只有写在 boot-args 才生效，
+        # NVRAM 4D1FDA02 GUID 下的同名变量会被 RestrictEvents 忽略。
+        if self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("25.0.0"):
+            _enabled_kexts = {kext.name for kext in kexts if kext.checked}
+            if "IntelBluetoothFirmware" in _enabled_kexts:
+                boot_args.append("-ibtcompatbeta")
+            if "RestrictEvents" in _enabled_kexts:
+                _rev = next((a for a in boot_args if a.startswith("revpatch=")), None)
+                _vals = [v for v in (_rev.split("=", 1)[1].split(",") if _rev else []) if v]
+                if "sbvmm" not in _vals:
+                    _vals.append("sbvmm")
+                    boot_args = [a for a in boot_args if not a.startswith("revpatch=")]
+                    boot_args.append("revpatch=" + ",".join(_vals))
+
         return " ".join(dict.fromkeys(boot_args))
 
     def csr_active_config(self, modern_nvidia_gpus, macos_version):
@@ -833,14 +883,40 @@ class ConfigProdigy:
             smbios_model, macos_version) or config["Booter"]["Patch"]
         config["Booter"]["Quirks"]["AvoidRuntimeDefrag"] = not (hardware_report.get("BIOS").get(
             "Firmware Type") == "Legacy" and self.utils.parse_darwin_version(macos_version) != self.utils.parse_darwin_version("20.0.0"))
-        # 同步上游 OpCore-Simplify 662067bb：12 代及更新的笔记本不做 MMIO 去虚拟化
-        # （DevirtualiseMmio=True 在 Alder/Raptor/Meteor/Arrow Lake 笔记本上会加剧
-        # EXITBS:START 卡死），仅 12 代+ 桌面 / 10~11 代及更早机型保持开启。
+        # ── 1401 实证 EB 规则（nullmoth/1401 policy.py）─────────────────────
+        # 上游 662067bb 按芯片组名切片判定 DevirtualiseMmio，但 Hardware Sniffer
+        # 常把 AM4/AM5 FCH 读成 "AMD"（无具体芯片组名），且 Zen4/5 与老 Ryzen 的
+        # 正确方向正好相反。1401 用数百份真机启动日志统计出按 CPU 分类的规则：
+        #   - Zen4/5（Ryzen 7000/8000/9000）：DevirtualiseMmio + SetupVirtualMap 必须
+        #     同时为 True（60 次 EB.MM.AKM 停 / 14 次过；五块 AM5 板前后对照）；
+        #   - 非 Zen45 Ryzen：两者都为 False（150+ 次启动仅 1 次停），仅 TRX40/TRX50
+        #     和 AMD_SVM_ON 老平台例外；
+        #   - Intel 混合架构笔记本：DevirtualiseMmio=False（EXITBS:START type-14）；
+        #   - Arrow Lake 桌面：DevirtualiseMmio=True（225F 实测 + 2/20 对 0/11）。
+        _cpu = hardware_report.get("CPU") or {}
+        _board = hardware_report.get("Motherboard") or {}
+        _chipset = _board.get("Chipset") or ""
+        _is_laptop = _board.get("Platform") == "Laptop"
+        _is_amd = _cpu.get("Manufacturer") == "AMD"
+        _zen45 = _is_amd and is_zen4_or_later(_cpu)
+        _hybrid_intel = is_intel_hybrid(_cpu)
+        _arrow_lake_desktop = (
+            "Arrow Lake" in str(_cpu.get("Codename") or "")
+            or (not _cpu.get("Codename") and ARROW_LAKE_NAME.search(str(_cpu.get("Processor Name") or "")))
+        ) and not _is_laptop
         config["Booter"]["Quirks"]["DevirtualiseMmio"] = len(config["Booter"]["MmioWhitelist"]) != 0 or \
-            hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[100:112] and ("Desktop" in hardware_report.get("Motherboard").get("Platform") or not "-8" in hardware_report.get("CPU").get("Processor Name")) or \
-            hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[112:145] + chipset_data.IntelChipsets[90:100] or \
-            hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[145:] and "Laptop" not in hardware_report.get("Motherboard").get("Platform") or \
-            hardware_report.get("Motherboard").get("Chipset") == "TRX40"
+            _chipset in chipset_data.IntelChipsets[100:112] and ("Desktop" in _board.get("Platform") or not "-8" in _cpu.get("Processor Name")) or \
+            _chipset in chipset_data.IntelChipsets[112:145] + chipset_data.IntelChipsets[90:100] or \
+            _chipset in chipset_data.IntelChipsets[145:] and "Laptop" not in _board.get("Platform") or \
+            _chipset in AMD_1401_DEVMMIO_ON
+        if _zen45:
+            config["Booter"]["Quirks"]["DevirtualiseMmio"] = True
+        elif _is_amd and _chipset not in AMD_1401_DEVMMIO_ON:
+            config["Booter"]["Quirks"]["DevirtualiseMmio"] = False
+        elif _hybrid_intel and _is_laptop:
+            config["Booter"]["Quirks"]["DevirtualiseMmio"] = False
+        elif _arrow_lake_desktop:
+            config["Booter"]["Quirks"]["DevirtualiseMmio"] = True
         config["Booter"]["Quirks"]["EnableSafeModeSlide"] = hardware_report.get(
             "BIOS").get("Firmware Type") == "UEFI"
         config["Booter"]["Quirks"]["EnableWriteUnprotector"] = not (hardware_report.get("BIOS").get("Firmware Type") == "Legacy" or "AMD" in hardware_report.get(
@@ -861,6 +937,37 @@ class ConfigProdigy:
         config["Booter"]["Quirks"]["SetupVirtualMap"] = hardware_report.get("BIOS").get("Firmware Type") == "UEFI" and \
             hardware_report.get("Motherboard").get("Chipset") not in chipset_data.AMDChipsets[11:] and \
             hardware_report.get("Motherboard").get("Chipset") not in chipset_data.IntelChipsets[90:100]
+        # 1401 amd-setupvirtualmap / amd-zen4-memory-map：老 Ryzen 芯片组名读不出时
+        # （"AMD"）原规则会误开 SetupVirtualMap → EB.MM.AKM；Zen4/5 反之必须开。
+        if _zen45:
+            config["Booter"]["Quirks"]["SetupVirtualMap"] = True
+        elif _is_amd and _chipset not in AMD_1401_SVM_ON:
+            config["Booter"]["Quirks"]["SetupVirtualMap"] = False
+        # 1401 amd-zen4-variable-write / amd-nvram-write-guard：重写固件内存映射后，
+        # 安装器的 NVRAM 写入会让 Ryzen 9000/AM5 主板卡死；引擎始终加载 OpenRuntime.efi。
+        if _is_amd and (config["Booter"]["Quirks"]["SetupVirtualMap"] or
+                        config["Booter"]["Quirks"]["DevirtualiseMmio"]):
+            config["Booter"]["Quirks"]["DisableVariableWrite"] = True
+        # 1401 relocation-block：ProvideCustomSlide + AvoidRuntimeDefrag 同时开时开启
+        # AllowRelocationBlock，供低内存无合适 slide 时加载内核，正常启动不触发。
+        if config["Booter"]["Quirks"]["ProvideCustomSlide"] and config["Booter"]["Quirks"]["AvoidRuntimeDefrag"]:
+            config["Booter"]["Quirks"]["AllowRelocationBlock"] = True
+        # 1401 mmiowhitelist-without-quirk：DevirtualiseMmio 关闭时白名单条目无效，
+        # ocvalidate 会直接拒绝，这里同步关掉。
+        if not config["Booter"]["Quirks"]["DevirtualiseMmio"]:
+            for entry in config["Booter"].get("MmioWhitelist", []):
+                if isinstance(entry, dict):
+                    entry["Enabled"] = False
+        # 1401 amd-laptop-mmio-ff000000：AMD 笔记本开 DevirtualiseMmio 时保留
+        # 0xFF000000 区域，避免 type-14 故障（CR2 0xFF00004C）。
+        if _is_amd and _is_laptop and config["Booter"]["Quirks"]["DevirtualiseMmio"]:
+            _wl = config["Booter"].setdefault("MmioWhitelist", [])
+            _keep = next((w for w in _wl if isinstance(w, dict) and w.get("Address") == 0xFF000000), None)
+            if _keep is None:
+                _wl.append({"Address": 0xFF000000, "Comment": "Keep 0xFF000000 (AMD laptop type-14)",
+                            "Enabled": True})
+            else:
+                _keep["Enabled"] = True
         config["Booter"]["Quirks"]["SyncRuntimePermissions"] = "AMD" in hardware_report.get("CPU").get("Manufacturer") or hardware_report.get(
             "Motherboard").get("Chipset") in chipset_data.IntelChipsets[90:]
 
@@ -893,8 +1000,19 @@ class ConfigProdigy:
             "CPU").get("Codename") in cpu_data.IntelCPUGenerations[62:]
         config["Kernel"]["Quirks"]["AppleXcpmCfgLock"] = False if "AMD" in hardware_report.get(
             "CPU").get("Manufacturer") else not config["Kernel"]["Quirks"]["AppleCpuPmCfgLock"]
-        config["Kernel"]["Quirks"]["AppleXcpmExtraMsrs"] = self.is_intel_hedt_cpu(hardware_report.get("CPU").get("Processor Name"), hardware_report.get(
-            "CPU").get("Codename"))
+        # AppleXcpmExtraMsrs：官方语义是给"无原生 XCPM 支持的 CPU"用（典型
+        # Haswell-E/Broadwell-E/Skylake-SP 等 HEDT，配合 Emulate spoof）。
+        # 2026-12-19 真机证据补充：11 代 Tiger Lake（spoof 成 Ice Lake E5060700）
+        # 也必须开此 quirk，否则卡在 EXITBS:START：
+        #   - Samsung NT750XDA-KF59U (i5-1135G7) 安装指南明确写"不开就卡 EB"；
+        #   - insanelymac 355215 (HP ZBook 11 代) / 356193 两条独立帖同样结论。
+        # 原判定只给 HEDT，漏掉全部 Tiger Lake → 11235U 等 11 代低压 U 卡 EB。
+        # 用代号锚点判定（Tiger Lake 代号本身即锚点，不受列表下标漂移影响）。
+        _cpu_codename = hardware_report.get("CPU").get("Codename")
+        config["Kernel"]["Quirks"]["AppleXcpmExtraMsrs"] = (
+            self.is_intel_hedt_cpu(hardware_report.get("CPU").get("Processor Name"),
+                                   _cpu_codename)
+            or "Tiger Lake" in _cpu_codename)
         # AppleXcpmForceBoost 只对部分 Xeon/HEDT 有益（OpenCore 官方：
         # "Only certain Xeon models typically benefit"，强烈不建议普通系统开）。
         # 原写法 `[:4]` 是照搬上游"从老到新"列表的切片，本项目的
@@ -943,24 +1061,37 @@ class ConfigProdigy:
         # 开机必须按空格才看得到。引擎源头直接显示，保证安装盘一进菜单就可见。
         config["Misc"]["Boot"]["HideAuxiliary"] = False
         config["Misc"]["Boot"]["ShowPicker"] = True
-        config["Misc"]["Debug"]["AppleDebug"] = config["Misc"]["Debug"]["ApplePanic"] = False
+        # 1401 boot-logs-on-stick：Target bit 0x01=开启日志、0x40=写到启动分区；
+        # AppleDebug 写 boot.efi 日志、ApplePanic 写 panic-*.txt。原引擎把两项
+        # 设为 False 且不动 Target，导致卡 EB / 内核 panic 时盘上根本没有日志。
+        config["Misc"]["Debug"]["Target"] = int(config["Misc"]["Debug"].get("Target", 0) or 0) | 0x41
+        config["Misc"]["Debug"]["AppleDebug"] = config["Misc"]["Debug"]["ApplePanic"] = True
         config["Misc"]["Debug"]["DisableWatchDog"] = True
         config["Misc"]["Entries"] = []
         config["Misc"]["Security"]["AllowSetDefault"] = True
+        # 1401 expose-boot-path：ExposeSensitiveData bit 0x1 暴露引导路径变量，
+        # 模板默认 6 不含该位，诊断工具无法确认 OpenCore 从哪个分区启动。
+        config["Misc"]["Security"]["ExposeSensitiveData"] = int(
+            config["Misc"]["Security"].get("ExposeSensitiveData", 6) or 0) | 0x1
         config["Misc"]["Security"]["ScanPolicy"] = 0
-        # SBM=Default 只对 T2 机型安全：非 T2 机型（如 MacBookPro14,3/13,3/11,5）
-        # 没有真实 Secure Boot manifest，Default 会回退 x86legacy，
-        # boot.efi 校验 OS.dmg.root_hash 失败卡 EXITBS:START（实机截图实证）。
-        # 真机 Inspiron 5567 (MacBookPro14,3) 用 Disabled 反证了这一点。
-        t2_capable = self.smbios_supports_apple_secure_boot(smbios_model)
-        secure_boot_model = "Default" if t2_capable and not needs_oclp and self.utils.parse_darwin_version(
-            "20.0.0") <= self.utils.parse_darwin_version(macos_version) < self.utils.parse_darwin_version("23.0.0") else "Disabled"
+        # 黑苹果一律 SecureBootModel=Disabled，与 SMBIOS 型号无关。
+        # 之前按 smbios_supports_apple_secure_boot() 把 T2 SMBIOS 机型（MacBookPro15,x/
+        # 16,x、Macmini8,1…）在 darwin 20~22 设成 Default，是致命误判：
+        # SMBIOS 伪装成 T2 ≠ 真机有 T2 芯片和真实 Secure Boot manifest。
+        # 真机实证（2026-12-20 两张截图）：
+        #   Core Ultra 7 155H (Meteor Lake) 与 Acer TravelMate TMP614 均卡
+        #   [EB|SB:SBGMFWS] x86legacyap.im4m / x86legacycp.lfm
+        #   + Err(0xE) <- usr\standalone\OS.dmg.root_hash -> EXITBS:START。
+        #   这正是 SBM=Default 回退 x86legacy manifest 去校验恢复镜像 root_hash 的症状。
+        # 反证：用户提供的真机参考 EFI（SMBIOS=MacBookPro16,2，T2 机型）自己就是
+        #   SecureBootModel=Disabled + NVRAM Delete 清 secure-boot-model。
+        # 真机 Inspiron 5567 (MacBookPro14,3) 同样 Disabled。
+        # 结论：黑苹果上不存在"安全的 Default"，一律 Disabled。
+        secure_boot_model = "Disabled"
         config["Misc"]["Security"]["SecureBootModel"] = secure_boot_model
-        # DmgLoading 必须跟 SecureBootModel 联动，否则从恢复/安装镜像启动会卡在
-        # EXITBS:START：SBM=Disabled 时若保留模板默认 Signed，OpenCore 仍去校验
-        # usr\standalone\OS.dmg.root_hash，找不到就 Err(0xE) 死在 boot.efi handoff
-        # （Tahoe 26 恢复镜像实测）。SBM=Default 才需要 Signed 做签名校验。
-        config["Misc"]["Security"]["DmgLoading"] = "Signed" if secure_boot_model == "Default" else "Any"
+        # DmgLoading 联动：SBM=Disabled 必须配 Any，否则 OpenCore 仍去校验
+        # usr\standalone\OS.dmg.root_hash，找不到就 Err(0xE) 死在 boot.efi handoff。
+        config["Misc"]["Security"]["DmgLoading"] = "Any"
         config["Misc"]["Security"]["Vault"] = "Optional"
         config["Misc"]["Tools"] = []
 
@@ -974,10 +1105,14 @@ class ConfigProdigy:
         # boot.efi 会读它并覆盖 config 里的 Disabled，重新开启 root_hash 校验，
         # 卡在 EXITBS:START。必须在 Delete 里显式清掉——只生成 EFI 不走 U 盘
         # 流程的用户也需要这一项，故放在生成源头（U 盘兜底 stick.py 里另有一份）。
-        config["NVRAM"]["Delete"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"].append(
-            "csr-active-config")
-        config["NVRAM"]["Delete"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"].append(
-            "secure-boot-model")
+        # 1401 keep-boot-args：Sample.plist 模板自带 Delete boot-args，开一次机
+        # 就会抹掉已装 macOS 的启动参数（含 -no_compat_check），系统直接拒载。
+        # OpenCore 在目标变量不存在时照样写入 Add 的值，故默认不删。
+        _nvram_delete = config["NVRAM"]["Delete"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]
+        if "boot-args" in _nvram_delete:
+            _nvram_delete.remove("boot-args")
+        _nvram_delete.append("csr-active-config")
+        _nvram_delete.append("secure-boot-model")
         # 5290 2-in-1 参考 EFI 会清掉旋转锁定变量；若机器此前用 Windows/原厂
         # EFI 写过该变量，OpenCore 继承后会和 MacBookPro15,2 的方向传感器冲突，
         # 表现就是跑码中途弹 🚫。只对该机型补清理，模板已有时不重复追加。
@@ -988,6 +1123,22 @@ class ConfigProdigy:
                 _nvram_delete.append("ForceDisplayRotationInEFI")
         config["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]["prev-lang:kbd"] = self.utils.hex_to_bytes(
             "")
+
+        # 1401 core-ultra-drop-dmar / core-ultra-iomapper：Core Ultra（Meteor/
+        # Arrow/Lunar Lake）在 VT-d 的 DMAR 表存在时卡在 EXITBS:START，所有成功
+        # 进桌面的机器都关了 VT-d；OpenCore 层丢弃 DMAR 等效且不影响 Windows/Linux。
+        _cpu_name = str(_cpu.get("Processor Name") or "")
+        _core_ultra = _cpu.get("Manufacturer") == "Intel" and (
+            "Core(TM) Ultra" in _cpu_name or
+            any(c in str(_cpu.get("Codename") or "") for c in ("Meteor Lake", "Arrow Lake", "Lunar Lake")))
+        if _core_ultra:
+            config["Kernel"]["Quirks"]["DisableIoMapper"] = True
+            _dele = config["ACPI"].setdefault("Delete", [])
+            if not any(isinstance(d, dict) and d.get("TableSignature") == b"DMAR" and d.get("Enabled")
+                       for d in _dele):
+                _dele.append({"All": True, "Comment": "Drop VT-d DMAR (Core Ultra EXITBS:START)",
+                              "Enabled": True, "OemTableId": bytes(8), "TableLength": 0,
+                              "TableSignature": b"DMAR"})
 
         config["PlatformInfo"]["Generic"].update(
             self.smbios.generate_smbios(smbios_model))
@@ -1017,6 +1168,20 @@ class ConfigProdigy:
         config["UEFI"]["Quirks"]["UnblockFsConnect"] = "HP " in hardware_report.get(
             "Motherboard").get("Name")
         config["UEFI"]["ReservedMemory"] = []
+        # Coffee Lake-H 笔记本（i5-9300H / i7-9750H 等 HM370 机型）固件把物理页
+        # 0x1000c8000 当可用内存交给 macOS，实测 7 次同页 "vm_page_validate_no_references"
+        # panic；保留其前后 64 KB（nullmoth/1401 policy: coffee-lake-h-reserved-page）。
+        if hardware_report.get("CPU").get("Manufacturer") == "Intel" and \
+                hardware_report.get("Motherboard").get("Platform") == "Laptop" and \
+                re.search(r"\bi[3579]-9\d{3}H[QK]?\b",
+                          str(hardware_report.get("CPU").get("Processor Name") or "")):
+            config["UEFI"]["ReservedMemory"].append({
+                "Address": 0x1000C0000,
+                "Comment": "firmware-owned page 0x1000c8000 (Coffee Lake-H laptops)",
+                "Enabled": True,
+                "Size": 0x10000,
+                "Type": "Reserved",
+            })
 
         if kexts[kext_data.kext_index_by_name.get("BlueToolFixup")].checked:
             config["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"]["bluetoothExternalDongleFailed"] = self.utils.hex_to_bytes(
@@ -1063,5 +1228,60 @@ class ConfigProdigy:
 
         config["NVRAM"]["Delete"]["4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102"] = list(
             config["NVRAM"]["Add"]["4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102"].keys())
+
+        # ── 生成即合法（nullmoth/1401 policy.py 实证收尾，直接改 config 本体）──
+        # 1) Add 数组去重：两张网卡共用一个桥时会重复生成同一份 SSDT，ocvalidate 直接拒收整份配置。
+        for _section, _key in (("ACPI", "Path"), ("Kernel", "BundlePath")):
+            _entries = config.get(_section, {}).get("Add", [])
+            _seen, _kept = set(), []
+            for _entry in _entries:
+                _id = _entry.get(_key) if isinstance(_entry, dict) else None
+                if _id and _id in _seen:
+                    continue
+                _seen.add(_id)
+                _kept.append(_entry)
+            if len(_kept) != len(_entries):
+                _entries[:] = _kept
+
+        # 2) 同职责 kext 冲突：USBToolBox + USBInjectAll（两份 USB 端口映射）、
+        #    IntelMausi + IntelSnowMausi（同一网卡两个驱动）在真机日志中对应
+        #    "[kalloc.type.var*.16]: element modified after free" panic，关掉后者。
+        def _drop_conflict(keep, drop):
+            _on = {k["BundlePath"].split("/")[-1] for k in config.get("Kernel", {}).get("Add", [])
+                   if isinstance(k, dict) and k.get("Enabled")}
+            if keep not in _on or drop not in _on:
+                return
+            for k in config["Kernel"]["Add"]:
+                if isinstance(k, dict) and str(k.get("BundlePath", "")).split("/")[-1] == drop:
+                    k["Enabled"] = False
+
+        _drop_conflict("USBToolBox.kext", "USBInjectAll.kext")
+        _drop_conflict("IntelMausi.kext", "IntelSnowMausi.kext")
+
+        # 3) Kernel Patch 的 Replace 不得有落在 ReplaceMask 之外的置位：
+        #    OpenCore 只写 (orig & ~mask) | (replace & mask)，越界位不会被写入，ocvalidate 拒收。
+        for _patch in config.get("Kernel", {}).get("Patch", []):
+            _rep, _msk = _patch.get("Replace"), _patch.get("ReplaceMask")
+            if isinstance(_rep, bytes) and isinstance(_msk, bytes) and _msk and len(_rep) == len(_msk):
+                _clean = bytes(r & m for r, m in zip(_rep, _msk))
+                if _clean != _rep:
+                    _patch["Replace"] = _clean
+
+        # 4) Comment 只能是可打印 ASCII 且不含 '~'（OcAsciiLib IsAsciiPrint），
+        #    否则 ocvalidate 拒绝整份配置（1401 #101）。
+        def _legal_comment(node):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if k == "Comment" and isinstance(v, str):
+                        node[k] = "".join(
+                            c if " " <= c < "~" else ("-" if c in "\u2013\u2014" else "")
+                            for c in v)
+                    else:
+                        _legal_comment(v)
+            elif isinstance(node, list):
+                for v in node:
+                    _legal_comment(v)
+
+        _legal_comment(config)
 
         return config

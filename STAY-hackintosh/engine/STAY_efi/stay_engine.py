@@ -753,16 +753,24 @@ def apply_custom_options(o, options, macos, log):
     if wanted:
         enable_names = [name for name, on in wanted.items() if on]
         force = o.k.verify_kext_compatibility(enable_names, macos)
-        for name, on in wanted.items():
-            index = kext_data.kext_index_by_name.get(name)
-            if index is None:
-                applied["skipped"].append("kext:" + str(name))
-                continue
-            ok = o.k.check_kext(index, macos, name in force) if on else o.k.uncheck_kext(index)
-            if ok:
-                applied["kexts"].append({"name": name, "checked": bool(on)})
-            else:
-                applied["skipped"].append("kext:" + str(name))
+        # check_kext 会补依赖、关互斥组，uncheck_kext 会级联取消依赖者；
+        # 按界面传来的 dict 顺序把启用与取消混在一起执行，会让同一组选择因键顺序
+        # 不同而产出不同的 kext 集合（界面反复 Remove/赋值恰好会改变键顺序）。
+        # 先统一取消，再按引擎 kext 清单的固定顺序启用，结果只取决于选择本身。
+        order = sorted(wanted, key=lambda n: kext_data.kext_index_by_name.get(n, 1 << 30))
+        for on in (False, True):
+            for name in order:
+                if bool(wanted[name]) != on:
+                    continue
+                index = kext_data.kext_index_by_name.get(name)
+                if index is None:
+                    applied["skipped"].append("kext:" + str(name))
+                    continue
+                ok = o.k.check_kext(index, macos, name in force) if on else o.k.uncheck_kext(index)
+                if ok:
+                    applied["kexts"].append({"name": name, "checked": bool(on)})
+                else:
+                    applied["skipped"].append("kext:" + str(name))
 
     wanted_patches = options.get("acpi_patches") or {}
     for name, on in wanted_patches.items():
@@ -1089,7 +1097,7 @@ def run(args):
             log("网卡驱动   : {} 命中 {}（{}）".format(spec["title"], ", ".join(names), spec["project"]))
             log("             支持系统：" + spec["macos"])
             log("             " + spec["note"])
-            log("             仅提供驱动包下载与步骤；EFI 仍由 STAY 引擎原样生成，请按说明手动替换 kext。")
+            log("             生成 EFI 时由引擎按硬件自动注入对应驱动（改动前备份 config.plist.pre-wifi）。")
 
     # ── 3. macOS 版本（空 = 用它自己的建议值） ──────────────────────────────
     # NullMoth 驱动在 Sequoia 上测得最久，默认选它
@@ -1127,11 +1135,23 @@ def run(args):
     # ── 4a. 用户在界面里的自定义选择（STAY 引擎主菜单的 3/4/5）───────────────
     # 必须在 smbios_specific_options 之后：它自己会按 SMBIOS 勾上 RestrictEvents / NoTouchID，
     # 用户的勾选最后写入才代表最终生效的 EFI。
+    # 应用任何用户自定义之前的引擎推荐基线。界面必须用这份基线区分「引擎推荐」
+    # 与「用户改动」：若拿应用后的 kext_options[].checked 当基线，下一次
+    # CollectCustomOptions 会因为 now == initial 把用户改动从 --options 里删掉，
+    # 重算时就被引擎自动推荐覆盖（SMBIOS / Kext / ACPI 补丁均受影响）。
+    # 也必须在 custom_smbios 生效之前记：否则用户选完机型后基线跟着变成用户机型，
+    # 同样会让 _options.Smbios 被清空、机型被改回去。
+    recommended_smbios = smbios
+    auto_turbo = _auto_turbo_kexts(options, report, log)  # 通用睿频 kext 自动勾选（Intel→CPUFriend）
+    custom_baseline = {
+        "smbios": recommended_smbios,
+        "kexts": {k.name: bool(k.checked) or k.name in auto_turbo for k in o.k.kexts},
+        "acpi_patches": {p.name: bool(p.checked) for p in o.ac.patches},
+    }
     custom_smbios = str(options.get("smbios") or "").strip()
     if custom_smbios:
         smbios = custom_smbios
         o.s.smbios_specific_options(customized, smbios, macos, o.ac.patches, o.k)
-    _auto_turbo_kexts(options, report, log)  # 通用睿频 kext 自动勾选（Intel→CPUFriend）
     applied = apply_custom_options(o, options, macos, log)
     _drop_legacy_usb_kexts(o.k.kexts, options, log)  # 定制 USB 时不再下载通用映射驱动
     if state["cards"] and options.get("kexts"):
@@ -1177,12 +1197,15 @@ def run(args):
         "acpi_options": acpi_options,
         "smbios_options": smbios_options,
         "custom_smbios": custom_smbios,
+        "custom_baseline": custom_baseline,
         "custom_applied": applied,
         "device_choices": options.get("device_choices") or {},
         # 第三方网卡驱动方案：全量清单（含未命中的）供界面画出可选项，
-        # wifi_driver 是用户当前选中的方案 key（空 = 保持 STAY 引擎原生 Wi-Fi 驱动）。
+        # wifi_driver 未显式指定时按已检测的网卡与当前 macOS 自动选定，与 build 保持一致。
         "wifi_options": wifi_drivers.options(wifi_detected, macos),
-        "wifi_driver": str(options.get("wifi_driver") or "").strip(),
+        "wifi_driver": str(options.get("wifi_driver") or "").strip()
+                       or next((k for k in wifi_drivers.DRIVERS
+                                if k in wifi_drivers.recommend_packages(wifi_detected, macos)), ""),
         "answers": collector.answers,
         # STAY 引擎自己打印出来的选择项（真实设备名 / kext 名 / 说明），界面照着画
         "choice_options": choice_options(collector, macos),
@@ -1217,8 +1240,10 @@ def run(args):
         state["gpu_changes"] = gpu_result["changes"]
         result["gpu_kext_downloaded"] = gpu_result["kext_downloaded"]
         state["gpu_drivers"] = gpu_drivers.describe(detected, state)
-        # ── 6b. 用户在「网卡驱动」页选中的方案：直接替换进 EFI，不再让用户手换 ──
-        picked_wifi = str(options.get("wifi_driver") or "").strip()
+        # ── 6b. 网卡驱动：沿用已检测的 wifi_detected，自动选定有适配包的方案注入 EFI ──
+        picked_wifi = (str(options.get("wifi_driver") or "").strip()
+                       or next((k for k in wifi_drivers.DRIVERS
+                                if k in wifi_drivers.recommend_packages(wifi_detected, macos)), ""))
         if picked_wifi and picked_wifi in wifi_drivers.DRIVERS and options.get("wifi_apply", True):
             from Scripts.extra_drivers import wifi_apply  # noqa: PLC0415 - 引擎内置驱动层，失败不影响 EFI 本身
             try:

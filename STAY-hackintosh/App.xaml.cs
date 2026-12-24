@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using StayHackintosh.Services;
 
@@ -5,6 +6,9 @@ namespace StayHackintosh;
 
 public partial class App : Application
 {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
+
     public static Window? MainWindowInstance { get; private set; }
 
     public App()
@@ -12,20 +16,34 @@ public partial class App : Application
         PerfLog.Mark("APP_CTOR_BEGIN");
         InitializeComponent();
         PerfLog.Mark("APP_CTOR_DONE");
-        // 先注册异常处理器，任何启动期异常都写文件，避免“双击没反应”无从排查。
+        // 先注册异常处理器：Program.Main 的 try/catch 拦不住 Application.Start 回调里
+        // 抛出的异常（XAML 激活、InitializeComponent、OnLaunched 全部走这里）。
+        // 旧代码只写 crash.log 就 e.Handled=true 吞掉，进程活着却没有窗口，
+        // 用户看到的就是「双击没反应」；这里把错误摆到屏幕上并退出，不留僵尸进程。
         UnhandledException += (_, e) =>
         {
             e.Handled = true;
+            var dir = Path.Combine(Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData), "STAY-hackintosh");
+            var path = Path.Combine(dir, "crash.log");
             try
             {
-                var dir = Path.Combine(Environment.GetFolderPath(
-                    Environment.SpecialFolder.LocalApplicationData), "STAY-hackintosh");
                 Directory.CreateDirectory(dir);
-                File.AppendAllText(Path.Combine(dir, "crash.log"),
+                File.AppendAllText(path,
                     DateTime.Now.ToString("u") + "\n" + e.Exception + "\n\n");
             }
             catch { }
             System.Diagnostics.Debug.WriteLine(e.Exception);
+            try
+            {
+                MessageBoxW(IntPtr.Zero,
+                    "启动失败，错误信息如下：\n\n" + e.Exception.Message +
+                    "\n\n详细日志已写入：\n" + path +
+                    "\n\n建议：右键「以管理员身份运行」，并把日志发给开发者。",
+                    "STAY-hackintosh 启动失败", 0x10);
+            }
+            catch { }
+            try { Environment.Exit(1); } catch { }
         };
     }
 

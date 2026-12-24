@@ -19,6 +19,17 @@
 - **"制作失败却看不到日志"**：进程退出时异步输出竞态会吞掉最后几行（尤其 `STOP <失败原因>`），界面只显示"请查看下方日志"而日志区空白。修复：`RunAsync` 用锁保护输出缓存、退出后等待排空，失败时补发"失败原因：<具体原因>"，并直接顶到界面视线焦点，不再让用户对着空白日志发懵。
 - **下载中断卡住**：`resource_fetcher.download_and_save_file` 传输中超时/断流以前直接冒泡异常、整个生成崩掉。现在本地兜住并换源重试，网络抖动时能自愈。
 
+### 四、Intel / AMD 卡 EB 根因大修（v1.0.5 补发新增）
+
+针对大量反馈的"折腾两天仍卡在 `EXITBS:START`"，从代码与上游证据定位到一批 CPU 判定缺陷并修复：
+
+- **12/13/14 代 + Arrow Lake 混合架构卡 EB**：OpenCore 1.0.8 的 `ProvideCurrentCpuInfo` 补丁把核心数硬编码为 128，移动版 CPUID 只报 64 → 除零崩溃。引擎内置 OpenCore 1.0.9（已含上游修复），并新增 **AMP byte6 保险**（`Cpuid1Data` byte6=80 / `Cpuid1Mask` byte6=FF），即便拿到旧版 OC 也能过 EB。
+- **Arrow Lake（Core Ultra 200 系）漏判**：`ProvideCurrentCpuInfo` 原判定漏掉索引 0–3 的 Arrow Lake 全系，导致"spoof 了 Comet Lake 却不开 CPU 信息补丁"的卡 EB 组合。改用代号锚点判定，未来插入新代也不会漏。
+- **消费级 CPU 误开服务器选项**：`AppleXcpmForceBoost`（强制睿频，官方仅部分 Xeon 受益）和 `AppleMCEReporterDisabler`（多路服务器专用）此前因切片错位误命中 Arrow Lake 消费级 CPU，改用 HEDT 语义判定。
+- **Xeon HEDT 漏判**：Gulftown/Bloomfield 的 Core i7-9x0X 名字不含 "Xeon" 被误判，已修正。
+- **AMD Zen 卡 EB 兜底加固**：上游若返回"非空但残缺"的补丁列表，以前会直接采用而生成缺补丁的 EFI。新增内容校验（补丁条数 + 核心数补丁关键项），残缺即走内置 27 条 AMD Vanilla 补丁兜底（含 Tahoe 26.4+ / 核心数 / AM5 PCI 修订）。
+- 全套 25 个守卫脚本全绿（含 4 个本次新增/更新的 CPU 判定守卫）。
+
 ### 说明
 
 - **无需梯子**。单文件约 116 MB，内置 .NET 8 / Windows App SDK / Python 运行时。

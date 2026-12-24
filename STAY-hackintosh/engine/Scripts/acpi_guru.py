@@ -3277,10 +3277,14 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "WMIS", 0x00000000)
         if hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[100:112]:
             selected_patches.append("PMC")
 
-        if "Sandy Bridge" in hardware_report.get("CPU").get("Codename") or "Ivy Bridge" in hardware_report.get("CPU").get("Codename"):
-            selected_patches.append("PM (Legacy)")
-        else:
-            selected_patches.append("PLUG")
+        # SSDT-PLUG 声明的是 Haswell 时代 Intel 处理器的 plugin-type=1，XCPM 电源管理
+        # 仅 Intel 需要。原写法 else 分支会把 AMD 机也塞进 PLUG，导致 macOS 数出幽灵 CPU、
+        # AM5 板在 CoreAnalyticsHub start completed 后挂死（nullmoth/1401 policy: amd-ssdt-plug-off）。
+        if "Intel" in hardware_report.get("CPU").get("Manufacturer"):
+            if "Sandy Bridge" in hardware_report.get("CPU").get("Codename") or "Ivy Bridge" in hardware_report.get("CPU").get("Codename"):
+                selected_patches.append("PM (Legacy)")
+            else:
+                selected_patches.append("PLUG")
 
         if all(network_props.get("Bus Type") == "USB" for network_props in hardware_report.get("Network", {}).values()):
             selected_patches.append("RMNE")

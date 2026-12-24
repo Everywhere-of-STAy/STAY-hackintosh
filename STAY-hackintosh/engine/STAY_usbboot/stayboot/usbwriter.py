@@ -358,6 +358,12 @@ def format_script(disk):
         raise UsbError("refusing: " + "; ".join(why))
     n, size = int(disk["Number"]), int(disk["Size"])
     psize = min(size - 64 * (1 << 20), PART_CAP)
+    # 标称容量 != Clear-Disk 之后实际可分配空间（控制器保留扇区、残留 GPT/MSR
+    # 元数据、虚标盘）。旧代码硬指定 -Size (size-64MB)，实际空间略小就会让
+    # New-Partition 报 StorageWMI 40000 "Not enough available capacity"。
+    # 未触及 16 GiB 上限时让 Windows 按实际可用空间建分区；超过上限的大盘仍
+    # 限死在 PART_CAP（FAT32 上限 32 GB，留足余量）。
+    size_arg = "-UseMaximumSize" if psize == size - 64 * (1 << 20) else f"-Size {psize}"
     return f"""$ErrorActionPreference = 'Stop'
 $d = Get-Disk -Number {n}
 {same_stick_ps(disk)}if (-not $same -or $d.Size -ne {size} -or
@@ -379,11 +385,11 @@ if ($_.Exception.Message -notmatch 'already been initialized') {{ throw }}
 $d = Get-Disk -Number {n}
 $gpt = ($d.PartitionStyle -ne 'MBR')
 if ($gpt) {{
-$p = New-Partition -DiskNumber {n} -Size {psize} -AssignDriveLetter -GptType '{BASIC_DATA}'
+$p = New-Partition -DiskNumber {n} {size_arg} -AssignDriveLetter -GptType '{BASIC_DATA}'
 }} else {{
 # MBR disk: -GptType is invalid here (StorageWMI 41006). A plain primary FAT32 partition is what
 # STAY-hackintosh's diskpart path writes and boots macOS recovery over UEFI just as well.
-$p = New-Partition -DiskNumber {n} -Size {psize} -AssignDriveLetter
+$p = New-Partition -DiskNumber {n} {size_arg} -AssignDriveLetter
 }}
 Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel '{LABEL}' -Confirm:$false | Out-Null
 (Get-Partition -DiskNumber {n} -PartitionNumber $p.PartitionNumber).DriveLetter

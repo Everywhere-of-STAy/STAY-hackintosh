@@ -98,6 +98,10 @@ public sealed class EnginePlan
     [JsonPropertyName("custom_smbios")]
     public string CustomSmbios { get; set; } = "";
 
+    /// <summary>引擎施加用户自定义之前的推荐基线，供界面区分「引擎推荐」与「用户改动」。</summary>
+    [JsonPropertyName("custom_baseline")]
+    public CustomBaseline CustomBaseline { get; set; } = new();
+
     [JsonPropertyName("custom_applied")]
     public CustomApplied CustomApplied { get; set; } = new();
 
@@ -363,6 +367,14 @@ public sealed class ChoiceOption
     public string Display => string.IsNullOrWhiteSpace(Detail) ? Label : Label + "  ·  " + Detail;
 
     public override string ToString() => Display;
+}
+
+/// <summary>引擎在应用用户自定义之前算出的推荐值；界面的 initial 基线只能取自它。</summary>
+public sealed class CustomBaseline
+{
+    [JsonPropertyName("smbios")] public string Smbios { get; set; } = "";
+    [JsonPropertyName("kexts")] public Dictionary<string, bool> Kexts { get; set; } = new();
+    [JsonPropertyName("acpi_patches")] public Dictionary<string, bool> AcpiPatches { get; set; } = new();
 }
 
 /// <summary>引擎确认已经应用的选择，界面据此显示"实际生效"的提示。</summary>

@@ -6,6 +6,7 @@ from Scripts.datasets import pci_data
 from Scripts.datasets import codec_layouts
 from Scripts.extra_drivers import amd_gpu
 from Scripts import utils
+import re
 import copy
 import os
 import shutil
@@ -204,9 +205,20 @@ class KextMaestro:
         if self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("22.0.0") and not "AVX2" in hardware_report.get("CPU").get("SIMD Features"):
             selected_kexts.append("CryptexFixup")
 
-        if "Lunar Lake" not in hardware_report.get("CPU").get("Codename") and \
-            "Meteor Lake" not in hardware_report.get("CPU").get("Codename") and \
-            hardware_report.get("CPU").get("Codename") in cpu_data.IntelCPUGenerations[:20] and \
+        # 1401 arrow-lake-ctr：Arrow Lake 桌面加载 CpuTopologyRebuild 会在
+        # "PCI configuration end" 后卡死；能装起 macOS 15/26 的 225F 实测配置
+        # 不加载它。笔记本固件常隐藏超线程/E 核开关，仍保留该 kext 做软件重映射。
+        _cpr_codename = str(hardware_report.get("CPU").get("Codename") or "")
+        _cpr_name = str(hardware_report.get("CPU").get("Processor Name") or "")
+        _cpr_laptop = hardware_report.get("Motherboard").get("Platform") == "Laptop"
+        _cpr_arrow_desktop = (
+            "Arrow Lake" in _cpr_codename
+            or (not _cpr_codename and re.search(r"Core\(TM\) Ultra [3579] 2\d\d(?:K|KF|F|T|H|HX|U)?(?: Plus)?\b(?!V)", _cpr_name))
+        ) and not _cpr_laptop
+        if "Lunar Lake" not in _cpr_codename and \
+            "Meteor Lake" not in _cpr_codename and \
+            not _cpr_arrow_desktop and \
+            _cpr_codename in cpu_data.IntelCPUGenerations[:20] and \
                 int(hardware_report.get("CPU").get("Core Count")) > 6:
             selected_kexts.append("CpuTopologyRebuild")
 

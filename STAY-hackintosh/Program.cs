@@ -25,11 +25,14 @@ namespace StayHackintosh
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 
-        // 提权接力确认信号：提权进程跑到这里就 Set，正在等待的普通进程才肯退出。
+        // 提权接力确认信号：提权进程首帧画出来就 Set，正在等待的普通进程才肯退出。
         // 用「全局命名事件」而非进程退出码——runas 在 UAC 确认前 Process 就已存在，
-        // 靠 HasExited 判断会误判；事件由提权进程真正进入 Main 时才触发，是可靠的
-        // 「新进程活着并已越过解包阶段」信号。
-        private const string ElevationEventName = @"Local\STAY-hackintosh-elevated";
+        // 靠 HasExited 判断会误判。
+        // 每次提权用独立 Guid 事件名并经 --elevated-event 传给提权进程：
+        // 旧代码所有实例共用同一个 AutoReset 事件，多开时一次 Set 只唤醒一个等待者，
+        // 其余普通实例白等 90 秒无窗口，同时还可能冒出多个提权窗口。
+        private const string ElevationEventPrefix = @"Local\STAY-hackintosh-elevated-";
+        private const string ElevationEventArg = "--elevated-event=";
 
         [STAThread]
         private static void Main(string[] args)
@@ -108,7 +111,11 @@ namespace StayHackintosh
             if (Interlocked.Exchange(ref _elevationSignalled, 1) != 0) return;
             try
             {
-                using var ev = new EventWaitHandle(false, EventResetMode.AutoReset, ElevationEventName);
+                var name = Array.Find(Environment.GetCommandLineArgs(),
+                    a => a.StartsWith(ElevationEventArg, StringComparison.OrdinalIgnoreCase));
+                if (string.IsNullOrEmpty(name)) return;
+                using var ev = new EventWaitHandle(false, EventResetMode.AutoReset,
+                    name[ElevationEventArg.Length..]);
                 ev.Set();
                 StayHackintosh.Services.PerfLog.Mark("ELEVATED_WINDOW_SIGNALLED");
             }
@@ -144,11 +151,15 @@ namespace StayHackintosh
                 if (string.IsNullOrEmpty(exe)) return;
 
                 // 先建事件再拉起进程，避免竞态：提权进程可能在我们 WaitOne 之前就 Set。
-                using var elevated = new EventWaitHandle(false, EventResetMode.AutoReset, ElevationEventName);
+                // 每次提权用独立事件名，避免多开时多个实例共用同一个 AutoReset 事件
+                // 导致一次 Set 只唤醒一个、其余白等 90 秒无窗口。
+                var eventName = ElevationEventPrefix + Guid.NewGuid().ToString("N");
+                using var elevated = new EventWaitHandle(
+                    false, EventResetMode.AutoReset, eventName);
                 var psi = new ProcessStartInfo
                 {
                     FileName = exe,
-                    Arguments = "--elevated",
+                    Arguments = "--elevated " + ElevationEventArg + eventName,
                     UseShellExecute = true,
                     Verb = "runas"
                 };
