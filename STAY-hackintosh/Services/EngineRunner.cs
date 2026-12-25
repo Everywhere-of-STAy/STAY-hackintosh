@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.IO.Compression;
+using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -171,6 +173,192 @@ public static class EngineRunner
     public static string CacheDir() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "STAY-hackintosh", "OCK_Files");
 
+    /// <summary>服务器整包地址。地址留空 = 只用本地整包；填好后工具只下载这一个包，不逐个驱动联网。</summary>
+    private const string OfflinePackUrl = "";
+
+    private static bool EnsureOfflinePack(IProgress<string>? log = null)
+    {
+        if (FindOfflinePack() != null) return true;
+        if (string.IsNullOrWhiteSpace(OfflinePackUrl)) return false;
+
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "STAY-hackintosh");
+        Directory.CreateDirectory(dir);
+        var dest = Path.Combine(dir, "STAY-offline-resources.zip");
+        var tmp = dest + ".part";
+        using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(30) })
+        using (var resp = client.GetAsync(OfflinePackUrl, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult())
+        {
+            resp.EnsureSuccessStatusCode();
+            using var src = resp.Content.ReadAsStreamAsync().GetAwaiter().GetResult();
+            using var dst = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, true);
+            src.CopyTo(dst);
+        }
+        File.Move(tmp, dest, overwrite: true);
+        log?.Report("[离线资源] 已下载完整资源包。");
+        return true;
+    }
+
+    /// <summary>
+    /// 查找 exe 旁边的离线资源包：STAY-offline-resources.zip 或 OCK_Files 目录。
+    /// </summary>
+    private static (string Path, bool IsZip)? FindOfflinePack()
+    {
+        var bases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+        if (!string.IsNullOrEmpty(exeDir)) bases.Add(exeDir);
+        bases.Add(AppContext.BaseDirectory);
+        bases.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "STAY-hackintosh"));
+
+        foreach (var b in bases)
+        {
+            var zip = Path.Combine(b, "STAY-offline-resources.zip");
+            if (File.Exists(zip)) return (zip, true);
+            // 缓存目录（%LOCALAPPDATA%\STAY-hackintosh\OCK_Files）不是离线包，不能在这里匹配，
+            // 否则只有零散在线缓存时也会误开 --offline-pack，导致缺失的驱动不再补下。
+            if (string.Equals(b, Path.GetDirectoryName(CacheDir()), StringComparison.OrdinalIgnoreCase)) continue;
+            var dir = Path.Combine(b, "OCK_Files");
+            if (Directory.Exists(dir) && File.Exists(Path.Combine(dir, "history.json"))) return (dir, false);
+            var nested = Path.Combine(b, "STAY-offline-resources", "OCK_Files");
+            if (Directory.Exists(nested) && File.Exists(Path.Combine(nested, "history.json"))) return (nested, false);
+        }
+        return null;
+    }
+
+    private static Dictionary<string, string> ReadHistory(string cache)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var path = Path.Combine(cache, "history.json");
+        if (!File.Exists(path)) return result;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return result;
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Object &&
+                    item.TryGetProperty("product_name", out var name) &&
+                    name.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(name.GetString()))
+                {
+                    result[name.GetString()!] = item.GetRawText();
+                }
+            }
+        }
+        catch (JsonException) { }
+        return result;
+    }
+
+    private static void MergeHistory(string cache, string? offlineJson, List<string> imported,
+        Dictionary<string, string> current, IProgress<string>? log)
+    {
+        if (imported.Count == 0 || string.IsNullOrEmpty(offlineJson)) return;
+        var added = 0;
+        try
+        {
+            using var doc = JsonDocument.Parse(offlineJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in doc.RootElement.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.Object &&
+                        item.TryGetProperty("product_name", out var name) &&
+                        name.ValueKind == JsonValueKind.String)
+                    {
+                        var key = name.GetString()!;
+                        if (imported.Contains(key, StringComparer.OrdinalIgnoreCase) && !current.ContainsKey(key))
+                        {
+                            current[key] = item.GetRawText();
+                            added++;
+                        }
+                    }
+                }
+            }
+        }
+        catch (JsonException) { }
+        if (added == 0) return;
+        Directory.CreateDirectory(cache);
+        var tmp = Path.Combine(cache, "history.json." + Guid.NewGuid().ToString("N") + ".tmp");
+        File.WriteAllText(tmp, "[\n" + string.Join(",\n", current.Values.OrderBy(x => x, StringComparer.Ordinal)) + "\n]\n", Encoding.UTF8);
+        File.Move(tmp, Path.Combine(cache, "history.json"), overwrite: true);
+        log?.Report($"[离线资源] 已写入 {added} 条缓存记录。");
+    }
+
+    /// <summary>
+    /// 把离线资源包导入引擎缓存目录。只补缓存里还没有的产品目录，
+    /// 不覆盖已在线更新的缓存；history.json 按产品合并，本地记录优先。
+    /// </summary>
+    public static bool EnsureOfflineCache(IProgress<string>? log = null)
+    {
+        if (!EnsureOfflinePack(log)) return false;
+        var pack = FindOfflinePack();
+        if (pack == null) return false;
+        var cache = CacheDir();
+        var current = ReadHistory(cache);
+        var imported = new List<string>();
+        const string prefix = "OCK_Files/";
+
+        if (!pack.Value.IsZip)
+        {
+            // FindOfflinePack 在目录分支返回的已经是 OCK_Files 目录本身。
+            var baseDir = pack.Value.Path;
+            if (!Directory.Exists(baseDir)) return false;
+            foreach (var product in Directory.GetDirectories(baseDir))
+            {
+                var name = Path.GetFileName(product);
+                if (current.ContainsKey(name) && Directory.Exists(Path.Combine(cache, name))) continue;
+                CopyDirectory(product, Path.Combine(cache, name));
+                imported.Add(name);
+            }
+            var historyFile = Path.Combine(baseDir, "history.json");
+            MergeHistory(cache, File.Exists(historyFile) ? File.ReadAllText(historyFile) : null, imported, current, log);
+        }
+        else
+        {
+            using var zip = ZipFile.OpenRead(pack.Value.Path);
+            var products = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in zip.Entries)
+            {
+                var rel = entry.FullName.Replace('\\', '/');
+                if (!rel.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                var rest = rel[prefix.Length..];
+                var slash = rest.IndexOf('/');
+                if (slash > 0) products.Add(rest[..slash]);
+            }
+            foreach (var name in products)
+            {
+                if (current.ContainsKey(name) && Directory.Exists(Path.Combine(cache, name))) continue;
+                var targetDir = Path.Combine(cache, name);
+                var fullTarget = Path.GetFullPath(targetDir);
+                Directory.CreateDirectory(fullTarget);
+                var itemPrefix = prefix + name + "/";
+                foreach (var entry in zip.Entries)
+                {
+                    var rel = entry.FullName.Replace('\\', '/');
+                    if (!rel.StartsWith(itemPrefix, StringComparison.OrdinalIgnoreCase) || entry.Length == 0) continue;
+                    var sub = rel[itemPrefix.Length..];
+                    if (string.IsNullOrWhiteSpace(sub) || sub.Contains("..")) continue;
+                    var dst = Path.GetFullPath(Path.Combine(fullTarget, sub));
+                    if (!dst.StartsWith(fullTarget + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                    entry.ExtractToFile(dst, overwrite: true);
+                }
+                imported.Add(name);
+            }
+            string? offlineJson = null;
+            var historyEntry = zip.GetEntry(prefix + "history.json");
+            if (historyEntry != null)
+            {
+                using var reader = new StreamReader(historyEntry.Open(), Encoding.UTF8);
+                offlineJson = reader.ReadToEnd();
+            }
+            MergeHistory(cache, offlineJson, imported, current, log);
+        }
+
+        if (imported.Count > 0)
+            log?.Report($"[离线资源] 已导入 {imported.Count} 个驱动缓存，无需联网下载。");
+        return true;
+    }
+
     // ── 1. 采集硬件报告（STAY 自研采集器） ───────────────────────────────────
     public static async Task<EngineSession> ScanHardwareAsync(IProgress<string>? log = null, CancellationToken ct = default)
     {
@@ -292,6 +480,7 @@ public static class EngineRunner
                      ?? throw new InvalidOperationException("内置运行时释放失败。请检查磁盘空间后重试。");
         var engine = ResolveEngineRoot()
                      ?? throw new InvalidOperationException("内置引擎不可用。请重新下载本程序。");
+        var hasOfflinePack = EnsureOfflineCache(log);
 
         var jsonOut = Path.Combine(Path.GetTempPath(), "STAY-hackintosh", $"stay_engine-{Guid.NewGuid():N}.json");
         Directory.CreateDirectory(Path.GetDirectoryName(jsonOut)!);
@@ -303,6 +492,7 @@ public static class EngineRunner
         scriptArgs.Append(" --json \"").Append(jsonOut).Append('"');
         // 显式传缓存目录，避免引擎回退到旧工具名/旧品牌的 OCK_Files。
         scriptArgs.Append(" --cache \"").Append(CacheDir()).Append('"');
+        if (hasOfflinePack) scriptArgs.Append(" --offline-pack");
         if (!string.IsNullOrWhiteSpace(outDir)) scriptArgs.Append(" --out \"").Append(outDir).Append('"');
         if (!string.IsNullOrWhiteSpace(macosDarwin)) scriptArgs.Append(" --macos ").Append(macosDarwin);
 
@@ -321,7 +511,7 @@ public static class EngineRunner
             ? "[3/3] 调用 STAY EFI 引擎生成 EFI（OpenCore 已内置，仅下载 kext）…"
             : "[2/3] 调用 STAY EFI 引擎做兼容性判定…");
 
-        var code = await RunAsync(python, args.ToString(), engine, log, ct);
+        var (code, output) = await RunWithOutputAsync(python, args.ToString(), engine, log, ct);
 
         EnginePlan? plan = null;
         if (File.Exists(jsonOut))
@@ -345,7 +535,7 @@ public static class EngineRunner
         }
 
         if (plan == null)
-            throw new InvalidOperationException($"EFI 引擎没有返回结果（退出码 {code}），请看上方日志。");
+            throw new InvalidOperationException($"EFI 引擎没有返回结果（退出码 {code}）：\n{Tail(output, 15)}");
 
         if (!plan.Ok || code != 0)
             throw new InvalidOperationException("EFI 引擎执行失败："

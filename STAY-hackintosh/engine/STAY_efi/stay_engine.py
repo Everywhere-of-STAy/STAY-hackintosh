@@ -857,7 +857,7 @@ def _drop_unavailable_kexts(kexts, log):
 # NootRX 官方仓库已从 GitHub 迁到自建 Gitea，原 nightly.link 工作流链接 404。
 # 官网 https://chefkiss.dev/applehax/nootrx 给出的 Nightly Build 是正确的直链；
 # 但该站有 Cloudflare 挑战，脚本直连可能拿到 403 页面。准备一个可下载的镜像兜底。
-_NOOTRX_NIGHTLY = "https://git.chefkiss.dev/api/packages/AppleHax/generic/NootRX/nightly/Artifacts.zip"
+_NOOTRX_NIGHTLY = "https://nightly.link/ChefKissInc/NootRX/workflows/main/master/Artifacts.zip"
 _NOOTRX_MIRROR = "https://github.com/kimichiii/NootRX/releases/download/nightly/NootRX-1.0.0-RELEASE.zip"
 
 
@@ -1013,6 +1013,7 @@ def run(args):
     o = module.StayCoreEngine()
     o.o.ock_files_dir = cache
     o.o.download_history_file = os.path.join(cache, "history.json")
+    o.o.offline_pack = bool(getattr(args, "offline_pack", False))
     o.k.ock_files_dir = cache
     _install_nootrx_fallback(o)
 
@@ -1332,6 +1333,7 @@ def main():
         p.add_argument("--options", default="", help="界面透传的自定义选项 JSON（kext / ACPI / SMBIOS / 设备组合）")
         p.add_argument("--out", default="", help="EFI 输出目录（build 必填）")
         p.add_argument("--cache", default="", help="OpenCorePkg / kext 下载缓存目录")
+        p.add_argument("--offline-pack", action="store_true", help="整包模式：只用本地缓存，不逐个驱动联网")
         p.add_argument("--json", dest="json_out", default="", help="结果 JSON 输出路径")
 
     fix = sub.add_parser("repair", help="修复已有 EFI 的卡 EB / EXITBS 配置")

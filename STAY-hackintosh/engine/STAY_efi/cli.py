@@ -43,6 +43,7 @@ def build_parser():
         item.add_argument("--options", default="", help="用户自定义选项 JSON")
         item.add_argument("--out", default="", help="build 输出目录")
         item.add_argument("--cache", default="", help="kext 下载缓存目录")
+        item.add_argument("--offline-pack", action="store_true", help="整包模式：只用本地缓存，不逐个驱动联网")
         item.add_argument("--json", dest="json_out", default="", help="结果 JSON 输出路径")
 
     fix = sub.add_parser("repair", help="修复已有 EFI 的卡 EB / EXITBS 配置")
@@ -131,6 +132,8 @@ def main(argv=None):
             forwarding += ["--out", args.out]
         if args.cache:
             forwarding += ["--cache", args.cache]
+        if getattr(args, "offline_pack", False):
+            forwarding += ["--offline-pack"]
     if args.json_out:
         forwarding += ["--json", args.json_out]
 

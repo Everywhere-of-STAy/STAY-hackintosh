@@ -138,6 +138,7 @@ class gatheringFiles:
         self.hyper_threading_patches_url = "https://github.com/b00t0x/CpuTopologyRebuild/raw/refs/heads/master/patches_ht.plist"
         self.ock_files_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "OCK_Files")
         self.download_history_file = os.path.join(self.ock_files_dir, "history.json")
+        self.offline_pack = False
 
     def _load_download_history(self):
         history_data = self.utils.read_file(self.download_history_file)
@@ -219,10 +220,11 @@ class gatheringFiles:
             }
 
         dortania_builds_data = {}
-        try:
-            dortania_builds_data = self.fetcher.fetch_and_parse_content(self.dortania_builds_url, "json") or {}
-        except Exception as exc:  # noqa: BLE001 - 清单不可用时依赖缓存与接口兜底
-            print("[元数据] 在线版本清单暂不可用（{}），改用本机缓存。".format(exc))
+        if not self.offline_pack:
+            try:
+                dortania_builds_data = self.fetcher.fetch_and_parse_content(self.dortania_builds_url, "json") or {}
+            except Exception as exc:  # noqa: BLE001 - 清单不可用时依赖缓存与接口兜底
+                print("[元数据] 在线版本清单暂不可用（{}），改用本机缓存。".format(exc))
         if not isinstance(dortania_builds_data, dict):
             print("[元数据] 在线版本清单格式异常，改用本机缓存。")
             dortania_builds_data = {}
@@ -269,7 +271,7 @@ class gatheringFiles:
                                                 kext.github_repo.get("repo"), name)
 
         # 并发查各仓库 latest release；结果在主线程串行 add，避免字典竞态。
-        if github_tasks:
+        if github_tasks and not self.offline_pack:
             from concurrent.futures import ThreadPoolExecutor, as_completed
             release_results = {}
             with ThreadPoolExecutor(max_workers=min(6, len(github_tasks))) as pool:
@@ -545,6 +547,11 @@ class gatheringFiles:
         ——恢复镜像完整、USB 正常，却生成了一份没有 AMD 补丁的 EFI，内核直接卡死。
         AMD 补丁是 Zen 平台能否启动的必需项，绝不允许静默降级为空。
         """
+        if self.offline_pack and patches_url == getattr(self, "amd_vanilla_patches_url", None):
+            bundled = self._bundled_amd_patches()
+            if bundled:
+                return bundled
+
         try:
             response = self.fetcher.fetch_and_parse_content(patches_url, "plist")
             patches = response["Kernel"]["Patch"]

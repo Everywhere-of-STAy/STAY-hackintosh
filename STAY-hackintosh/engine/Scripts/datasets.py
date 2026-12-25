@@ -5280,8 +5280,8 @@ kexts = [
             "repo": "SMCRadeonSensors"
         },
         download_info={
-            "id": _stable_asset_id("https://nightly.link/ChefKissInc/SMCRadeonSensors/workflows/main/master/Artifacts.zip"),
-            "url": "https://nightly.link/ChefKissInc/SMCRadeonSensors/workflows/main/master/Artifacts.zip"
+            "id": _stable_asset_id("https://github.com/ChefKissInc/SMCRadeonSensors/releases/download/2.4.0/SMCRadeonSensors-2.4.0-RELEASE.zip"),
+            "url": "https://github.com/ChefKissInc/SMCRadeonSensors/releases/download/2.4.0/SMCRadeonSensors-2.4.0-RELEASE.zip"
         }
     ),
     KextInfo(
@@ -5306,8 +5306,8 @@ kexts = [
             "repo": "NootRX"
         },
         download_info={
-            "id": _stable_asset_id("https://git.chefkiss.dev/api/packages/AppleHax/generic/NootRX/nightly/Artifacts.zip"),
-            "url": "https://git.chefkiss.dev/api/packages/AppleHax/generic/NootRX/nightly/Artifacts.zip"
+            "id": _stable_asset_id("https://nightly.link/ChefKissInc/NootRX/workflows/main/master/Artifacts.zip"),
+            "url": "https://nightly.link/ChefKissInc/NootRX/workflows/main/master/Artifacts.zip"
         }
     ),
     KextInfo(
@@ -5401,7 +5401,7 @@ kexts = [
         requires_kexts=["IO80211FamilyLegacy"],
         download_info={
             "id": 590725096,
-            "url": "https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/main/payloads/Kexts/Wifi/AirPortBrcmNIC-Tahoe-v1.0.0.zip"
+            "url": "https://raw.githubusercontent.com/dortania/OpenCore-Legacy-Patcher/main/payloads/Kexts/Wifi/AirPortBrcmNIC-Tahoe-v1.0.1.zip"
         }
     ),
     KextInfo(
@@ -5478,7 +5478,7 @@ kexts = [
         allow_force_load=False,
         download_info={
             "id": 817294638,
-            "url": "https://github.com/dortania/OpenCore-Legacy-Patcher/raw/main/payloads/Kexts/Wifi/IO80211FamilyLegacy-v1.0.0.zip"
+            "url": "https://github.com/dortania/OpenCore-Legacy-Patcher/raw/main/payloads/Kexts/Wifi/IO80211FamilyLegacy-v1.0.1.zip"
         }
     ),
     KextInfo(
@@ -5491,7 +5491,7 @@ kexts = [
         allow_force_load=False,
         download_info={
             "id": 926584761,
-            "url": "https://github.com/dortania/OpenCore-Legacy-Patcher/raw/main/payloads/Kexts/Wifi/IOSkywalkFamily-v1.2.0.zip"
+            "url": "https://github.com/dortania/OpenCore-Legacy-Patcher/raw/main/payloads/Kexts/Wifi/IOSkywalkFamily-v1.2.1.zip"
         }
     ),
     KextInfo(
@@ -5740,7 +5740,7 @@ kexts = [
         },
         download_info={
             "id": 182736492,
-            "url": "https://bitbucket.org/RehabMan/os-x-null-ethernet/downloads/RehabMan-NullEthernet-2016-1220.zip"
+            "url": "https://github.com/TahsinFaiyaz30/OS-X-Null-Ethernet/releases/download/v1.0.0/RehabMan-NullEthernet-2026-0110.zip"
         }
     ),
     KextInfo(
@@ -6240,7 +6240,7 @@ kexts = [
         requires_kexts=["Lilu"],
         download_info={
             "id": 509201701,
-            "url": "https://github.com/trulyspinach/SMCAMDProcessor/releases/download/v1.6.2/AMDRyzenCPUPowerManagement.kext.zip",
+            "url": "https://github.com/trulyspinach/SMCAMDProcessor/releases/download/0.7.2f1/AMDRyzenCPUPowerManagement.kext.zip",
         }
     ),
     KextInfo(
@@ -6250,7 +6250,7 @@ kexts = [
         requires_kexts=["Lilu", "VirtualSMC"],
         download_info={
             "id": 509201702,
-            "url": "https://github.com/trulyspinach/SMCAMDProcessor/releases/download/v1.6.2/SMCAMDProcessor.kext.zip",
+            "url": "https://github.com/trulyspinach/SMCAMDProcessor/releases/download/0.7.2f1/SMCAMDProcessor.kext.zip",
         }
     )
 ]
