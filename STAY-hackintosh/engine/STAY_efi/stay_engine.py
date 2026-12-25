@@ -323,12 +323,14 @@ def _refresh_opencore_cache(cache, log):
                     for key in ("id", "url", "sha256")}
 
         history_path = os.path.join(cache, "history.json")
-        history = []
+        # 读取失败时绝不能带着空列表继续走「移除 OpenCorePkg 后写回」：
+        # 那会把其余全部驱动的下载历史一次性抹掉，离线包命中率归零。
         try:
             with open(history_path, encoding="utf-8") as fh:
                 history = _json.load(fh) or []
-        except Exception:
-            pass
+        except Exception as exc:
+            log("  [OpenCore] 读取下载历史失败（{}），保留原文件避免清空其它驱动记录。".format(exc))
+            return
         recorded = next((x for x in history if x.get("product_name") == "OpenCorePkg"), None)
 
         asset_dir = os.path.join(cache, "OpenCorePkg")
@@ -435,9 +437,56 @@ def major(darwin):
 # config_prodigy.boot_args()/igpu_properties() 直接对这些字段 .split()，
 # 缺字段会让 build 在生成 config 时 AttributeError。这里在报告读入后补齐，
 # 不改 STAY 引擎源码、不伪造硬件，只填安全默认值。
+def _normalize_cpu_codename(report):
+    """把采集器的大类 CPU 代号映射到引擎精确代号表。
+
+    采集器按 marketed name 只给 "Raptor Lake" / "Alder Lake" / "Arrow Lake" 这类
+    大类代号，而引擎的 config_prodigy / kext_maestro / acpi_guru / smbios 大量用
+    `Codename in cpu_data.IntelCPUGenerations[切片]` 精确成员判断，表里实际存的是
+    "Raptor Lake-HX" / "Alder Lake-S" / "Arrow Lake-U" 等细分名，于是 12-16 代
+    Intel 机型的这些规则整片失效。按型号后缀与平台补齐细分代号，不改硬件语义。
+    """
+    cpu = report.get("CPU")
+    if not isinstance(cpu, dict):
+        return
+    code = str(cpu.get("Codename") or "").strip()
+    if not code:
+        return
+    from Scripts.datasets import cpu_data  # noqa: PLC0415
+
+    gens = cpu_data.IntelCPUGenerations
+    if code in gens:
+        return
+    variants = [g for g in gens if g == code or g.startswith(code + "-")]
+    if not variants:
+        return
+
+    name = str(cpu.get("Processor Name") or "").upper()
+    platform = str((report.get("Motherboard") or {}).get("Platform") or "")
+    order = []
+    if re.search(r"\b\d{3,5}HX3?\b|\bHX\b", name):
+        order += ["-HX", "-H", "-PX", "-P", "-U", "-S", "-E"]
+    if re.search(r"\b\d{3,5}H\b|\bH\b", name):
+        order += ["-H", "-HX", "-PX", "-P", "-U", "-S"]
+    if re.search(r"\b\d{3,5}U\d?\b|\bU\b", name):
+        order += ["-U", "-P", "-PX", "-H", "-HX", "-S"]
+    if re.search(r"\b\d{3,5}P\b|\bP\b", name):
+        order += ["-PX", "-P", "-U", "-H", "-HX"]
+    if platform == "Desktop" or re.search(r"\b\d{3,5}[KF]{1,2}\b", name):
+        order += ["-S", "-E", "-HX", "-H", "-U"]
+
+    for suffix in order:
+        hit = next((g for g in variants if g.endswith(suffix)), None)
+        if hit:
+            cpu["Codename"] = hit
+            return
+    cpu["Codename"] = variants[0]
+
+
 def _stay_normalize_report(report):
     if not isinstance(report, dict):
         return report
+    _normalize_cpu_codename(report)
     monitors = report.get("Monitor")
     if isinstance(monitors, dict):
         for name, info in list(monitors.items()):
@@ -740,10 +789,15 @@ def _drop_legacy_usb_kexts(kexts, options, log):
 
 
 def apply_custom_options(o, options, macos, log):
-    """把界面选择写回 STAY 引擎的对象状态（等价于在主菜单里勾选）。
+    """把界面一次性提交的选择写回 STAY 引擎的对象状态。
 
-    kext 的开关调用 STAY 引擎自己的 check_kext / uncheck_kext，
-    所以依赖补全、互斥组禁用、required 不可关这些规则一个都不重写。
+    界面提交的是「相对引擎推荐的最终差分」，不是主菜单里逐次点击的动作。
+    主菜单的 check_kext / uncheck_kext 每次点击都会级联清理依赖者与依赖，
+    把这些动作按顺序套到一份完整差分上，会让用户没碰过的驱动被连坐取消
+    （例如取消 BTLEAdvFixup 连带清掉 IntelBluetoothFirmware，蓝牙直接失效；
+    下一轮界面又把这次误取消当成用户改动写回 options，于是反复重算也救不回来）。
+    这里按引擎自己的依赖表、冲突组与兼容性规则直接求出目标集合并一次性落地：
+    结果只取决于用户最终选择，与选项字典的键顺序无关，反复重算严格幂等。
     """
     from Scripts.datasets import kext_data  # noqa: PLC0415
 
@@ -751,26 +805,83 @@ def apply_custom_options(o, options, macos, log):
 
     wanted = options.get("kexts") or {}
     if wanted:
-        enable_names = [name for name, on in wanted.items() if on]
-        force = o.k.verify_kext_compatibility(enable_names, macos)
-        # check_kext 会补依赖、关互斥组，uncheck_kext 会级联取消依赖者；
-        # 按界面传来的 dict 顺序把启用与取消混在一起执行，会让同一组选择因键顺序
-        # 不同而产出不同的 kext 集合（界面反复 Remove/赋值恰好会改变键顺序）。
-        # 先统一取消，再按引擎 kext 清单的固定顺序启用，结果只取决于选择本身。
-        order = sorted(wanted, key=lambda n: kext_data.kext_index_by_name.get(n, 1 << 30))
-        for on in (False, True):
-            for name in order:
-                if bool(wanted[name]) != on:
-                    continue
-                index = kext_data.kext_index_by_name.get(name)
-                if index is None:
-                    applied["skipped"].append("kext:" + str(name))
-                    continue
-                ok = o.k.check_kext(index, macos, name in force) if on else o.k.uncheck_kext(index)
-                if ok:
-                    applied["kexts"].append({"name": name, "checked": bool(on)})
+        kexts = o.k.kexts
+        index_by_name = kext_data.kext_index_by_name
+        force = o.k.verify_kext_compatibility(
+            [name for name, on in wanted.items() if on], macos)
+        forced_off = getattr(o.k, "_forced_off_kexts", set())
+
+        before = {k.name: bool(k.checked) for k in kexts}
+        target = dict(before)
+        for name, on in wanted.items():
+            if name in index_by_name:
+                target[name] = bool(on)
+            else:
+                applied["skipped"].append("kext:" + str(name))
+        for k in kexts:
+            if k.required:
+                target[k.name] = True
+            if k.name in forced_off:
+                target[k.name] = False
+
+        def _usable(name):
+            k = kexts[index_by_name[name]]
+            return (name not in forced_off
+                    and (o.k.is_kext_compatible(k, macos)
+                         or (name in force and k.allow_force_load)))
+
+        def _arbitrate_conflicts():
+            groups = {}
+            for k in kexts:
+                if k.conflict_group_id:
+                    groups.setdefault(k.conflict_group_id, []).append(k.name)
+            for members in groups.values():
+                explicit = [n for n in members if n in wanted and wanted[n] and _usable(n)]
+                if explicit:
+                    keep = min(explicit, key=lambda n: index_by_name.get(n, 1 << 30))
                 else:
-                    applied["skipped"].append("kext:" + str(name))
+                    keep = next((n for n in members if target[n] and _usable(n)), None)
+                for n in members:
+                    target[n] = n == keep
+
+        _arbitrate_conflicts()
+        # 依赖闭包 + 冲突组仲裁迭代至收敛：补依赖只新增 True，若补进同组第二个
+        # 成员，仲裁按引擎清单顺序收束；required / forced_off 始终成立。
+        for _ in range(len(kexts)):
+            changed = False
+            for k in kexts:
+                if not target[k.name]:
+                    continue
+                if (not o.k.is_kext_compatible(k, macos)
+                        and not (k.name in force and k.allow_force_load)):
+                    target[k.name] = False
+                    changed = True
+                    continue
+                for dep in k.requires_kexts:
+                    di = index_by_name.get(dep)
+                    if di is None:
+                        continue
+                    dn = kexts[di].name
+                    if not target[dn] and dn not in forced_off:
+                        target[dn] = True
+                        changed = True
+            _arbitrate_conflicts()
+            for k in kexts:
+                if k.required and not target[k.name]:
+                    target[k.name] = True
+                    changed = True
+                if k.name in forced_off and target[k.name]:
+                    target[k.name] = False
+                    changed = True
+            if not changed:
+                break
+
+        for k in kexts:
+            now = target[k.name]
+            if now == before[k.name]:
+                continue
+            k.checked = now
+            applied["kexts"].append({"name": k.name, "checked": now})
 
     wanted_patches = options.get("acpi_patches") or {}
     for name, on in wanted_patches.items():
@@ -790,6 +901,23 @@ def apply_custom_options(o, options, macos, log):
         log("  [自定义] 忽略不存在的项 " + name)
 
     return applied
+
+
+def _picked_wifi_driver(o, options, wifi_detected, macos, wifi_drivers):
+    """界面实际选中的 Wi-Fi kext 与 wifi_apply 注入方案必须一致。
+
+    Kext 页选了引擎原生的 itlwm / AirportItlwm 时，引擎自己下载的 kext 就是用户
+    要的方案；不能再按默认推荐叠加 ForbiddenItlwm 方案，否则注入逻辑会把刚选的
+    驱动顶掉、下载用户没选的 ForbiddenItlwm 包。analyze 与 build 共用此判定。
+    """
+    chosen = str(options.get("wifi_driver") or "").strip()
+    if chosen:
+        return chosen
+    checked = {k.name for k in o.k.kexts if getattr(k, "checked", False)}
+    if "itlwm" in checked or "AirportItlwm" in checked:
+        return ""
+    return next((k for k in wifi_drivers.DRIVERS
+                 if k in wifi_drivers.recommend_packages(wifi_detected, macos)), "")
 
 
 # 上游 kext_data.py 里指向的这些仓库已从 GitHub 整体下线（API 与 release 地址均 404）。
@@ -837,8 +965,13 @@ def _find_failed_kext(kexts, product_name, skipped_names):
     return max(prefixed, key=lambda k: len(k.name)) if prefixed else None
 
 
-def _drop_unavailable_kexts(kexts, log):
-    """取消勾选上游源已下线的 kext，返回被跳过的名字列表。"""
+def _drop_unavailable_kexts(kexts, log, cache=None, offline=False):
+    """取消勾选上游源已下线的 kext，返回被跳过的名字列表。
+
+    离线整包模式里这些 kext 的成品已随包提供，本地缓存目录完整时不能
+    再按「上游仓库下线」把它们划掉：例如 GenericUSBXHCI（AMD 笔记本
+    USB 3.10 控制器）在离线包里可用，却被误跳过导致 USB 无驱动。
+    """
     skipped = []
     for kext in kexts or []:
         if not getattr(kext, "checked", False):
@@ -846,6 +979,12 @@ def _drop_unavailable_kexts(kexts, log):
         repo = getattr(kext, "github_repo", None) or {}
         if (repo.get("owner"), repo.get("repo")) not in _DEAD_GITHUB_REPOS:
             continue
+        if offline and cache:
+            local = os.path.join(cache, kext.name)
+            if os.path.isdir(local) and (
+                    os.path.isfile(os.path.join(local, "manifest.json")) or
+                    any(n.endswith(".kext") for n in os.listdir(local))):
+                continue
         kext.checked = False
         skipped.append(kext.name)
         log("  [跳过] {}：上游仓库已从 GitHub 下线，无法下载。".format(kext.name))
@@ -1015,6 +1154,14 @@ def run(args):
     o.o.download_history_file = os.path.join(cache, "history.json")
     o.o.offline_pack = bool(getattr(args, "offline_pack", False))
     o.k.ock_files_dir = cache
+    # 引擎内部 config_prodigy / smbios 各持有一个独立 gatheringFiles 实例，
+    # 它们会取 AMD 内核补丁与下载历史。不同步离线包标志会让 AMD 平台在
+    # --offline-pack 下依然联网拉 AMD Vanilla Patches，且读写另一份
+    # history.json（内置 OCK_Files），离线整包等于没有完全生效。
+    for _g in (o.co.g, o.s.g):
+        _g.ock_files_dir = cache
+        _g.download_history_file = os.path.join(cache, "history.json")
+        _g.offline_pack = o.o.offline_pack
     _install_nootrx_fallback(o)
 
     # NullMoth 英伟达支持：必须在 check_compatibility 之前挂上（它包装 GPU 检查）
@@ -1158,7 +1305,7 @@ def run(args):
     if state["cards"] and options.get("kexts"):
         state["amfipass"] = any(k.name == "AMFIPass" and k.checked for k in o.k.kexts)
     # 必须在 option_lists 之前：让界面看到的勾选状态与实际写入 EFI 的一致。
-    unavailable_kexts = _drop_unavailable_kexts(o.k.kexts, log)
+    unavailable_kexts = _drop_unavailable_kexts(o.k.kexts, log, o.k.ock_files_dir, o.o.offline_pack)
     kext_options, acpi_options, smbios_options = option_lists(
         o, macos, smbios,
         hidden_kexts=set(_LEGACY_USB_KEYSTS) if usb_custom else None)
@@ -1204,9 +1351,7 @@ def run(args):
         # 第三方网卡驱动方案：全量清单（含未命中的）供界面画出可选项，
         # wifi_driver 未显式指定时按已检测的网卡与当前 macOS 自动选定，与 build 保持一致。
         "wifi_options": wifi_drivers.options(wifi_detected, macos),
-        "wifi_driver": str(options.get("wifi_driver") or "").strip()
-                       or next((k for k in wifi_drivers.DRIVERS
-                                if k in wifi_drivers.recommend_packages(wifi_detected, macos)), ""),
+        "wifi_driver": _picked_wifi_driver(o, options, wifi_detected, macos, wifi_drivers),
         "answers": collector.answers,
         # STAY 引擎自己打印出来的选择项（真实设备名 / kext 名 / 说明），界面照着画
         "choice_options": choice_options(collector, macos),
@@ -1242,9 +1387,7 @@ def run(args):
         result["gpu_kext_downloaded"] = gpu_result["kext_downloaded"]
         state["gpu_drivers"] = gpu_drivers.describe(detected, state)
         # ── 6b. 网卡驱动：沿用已检测的 wifi_detected，自动选定有适配包的方案注入 EFI ──
-        picked_wifi = (str(options.get("wifi_driver") or "").strip()
-                       or next((k for k in wifi_drivers.DRIVERS
-                                if k in wifi_drivers.recommend_packages(wifi_detected, macos)), ""))
+        picked_wifi = _picked_wifi_driver(o, options, wifi_detected, macos, wifi_drivers)
         if picked_wifi and picked_wifi in wifi_drivers.DRIVERS and options.get("wifi_apply", True):
             from Scripts.extra_drivers import wifi_apply  # noqa: PLC0415 - 引擎内置驱动层，失败不影响 EFI 本身
             try:
@@ -1277,7 +1420,7 @@ def run(args):
     # Rembrandt RDNA2 核显（680M/660M）用 Radeonized，NootedRed/nullarc 都不覆盖 RDNA2。
     _rdna2_apu = [
         name for name, props in (report.get("GPU") or {}).items()
-        if str((props or {}).get("Device ID") or "").upper().split("-")[-1] in ("1681", "164D")
+        if str((props or {}).get("Device ID") or "").upper().replace(":", "-").split("-")[-1] in ("1681", "164D")
         or "680M" in str(name) or "660M" in str(name)
     ]
     result["system_drivers"] = gpu_drivers.system_drivers(

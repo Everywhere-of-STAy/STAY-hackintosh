@@ -239,7 +239,7 @@ class KextMaestro:
             elif usb_id in pci_data.RealtekBluetoothIDs:
                 selected_kexts.extend(
                     ("RealtekBluetoothFirmware", "BlueToolFixup"))
-            elif usb_id in pci_data.BluetoothIDs[-1]:
+            elif usb_id == pci_data.BluetoothIDs[-1]:
                 selected_kexts.append("BlueToolFixup")
 
         for network_name, network_props in hardware_report.get("Network", {}).items():
@@ -319,7 +319,8 @@ class KextMaestro:
             elif device_id in pci_data.RealtekRTL812xIDs:
                 selected_kexts.append("RTL812xLucy")
 
-        if all(network_props.get("Bus Type") == "USB" for network_props in hardware_report.get("Network", {}).values()):
+        # 空 Network 段时 all() 恒真，不能据此判定「全是 USB 网卡」。
+        if hardware_report.get("Network") and all(network_props.get("Bus Type") == "USB" for network_props in hardware_report.get("Network", {}).values()):
             selected_kexts.append("NullEthernet")
 
         if "Laptop" in hardware_report.get("Motherboard").get("Platform"):
@@ -343,11 +344,11 @@ class KextMaestro:
                         selected_kexts.append("VoodooPS2Controller")
                         if device_id.startswith("SYN"):
                             selected_kexts.append("VoodooRMI")
-                        elif idx and 75 < idx < 79:
+                        elif idx is not None and 75 < idx < 79:
                             selected_kexts.append("VoodooSMBus")
                     if "I2C" in device_props.get("Device Type", "None"):
                         selected_kexts.append("VoodooI2CHID")
-                        if idx:
+                        if idx is not None:
                             if idx < 76:
                                 selected_kexts.append("AlpsHID")
                             elif 78 < idx:
@@ -399,10 +400,11 @@ class KextMaestro:
                 else:
                     selected_kexts.append("XHCI-unsupported")
 
-        if "Sandy Bridge" in hardware_report.get("CPU").get("Codename"):
+        _cpu_code = str(hardware_report.get("CPU").get("Codename") or "")
+        if "Sandy Bridge" in _cpu_code:
             selected_kexts.append("ASPP-Override")
 
-        if "Sandy Bridge" in hardware_report.get("CPU").get("Codename") or "Ivy Bridge" in hardware_report.get("CPU").get("Codename"):
+        if "Sandy Bridge" in _cpu_code or "Ivy Bridge" in _cpu_code:
             selected_kexts.extend(
                 ("AppleIntelCPUPowerManagement", "AppleIntelCPUPowerManagementClient"))
 
@@ -412,18 +414,22 @@ class KextMaestro:
         for gpu_name, gpu_props in hardware_report.get("GPU", {}).items():
             if "Integrated GPU" in gpu_props.get("Device Type"):
                 if "AMD" in gpu_props.get("Manufacturer"):
-                    # NootedRed 只覆盖 Vega(GCN5) APU；RDNA2/3 APU（如 R9000P 2022 的
-                    # 680M/Rembrandt 1002:1681、R9000P 的新款 780M）装它没有加速，是无效 kext。
-                    # 按 device ID 精确分流：Vega 才装 NootedRed，RDNA 交给系统内驱动页方案。
+                    # TurboAPU（BSD-3-Clause，macOS 13-26）只桥接 Vega(GFX9) APU；
+                    # RDNA2/3 APU（如 R9000P 2022 的 680M/Rembrandt 1002:1681、
+                    # 780M/Phoenix 1002:15BF）装 Vega 驱动没有加速，是无效 kext。
+                    # 按 device ID 精确分流：Vega 才装 TurboAPU，RDNA 交给系统内驱动页方案。
                     _amd = amd_gpu.classify(gpu_props)
-                    if _amd and _amd[1] == amd_gpu.APU_RDNA:
+                    if _amd and _amd[1] == amd_gpu.APU_VEGA:
+                        selected_kexts.append("TurboAPU")
+                    elif _amd and _amd[1] == amd_gpu.APU_RDNA:
                         print("\n*** Found {} is an AMD RDNA APU ({}).".format(gpu_name, _amd[0]))
                         print("")
-                        print("\033[91mImportant:\033[0m NootedRed does NOT support RDNA iGPUs (680M/780M).")
+                        print("\033[91mImportant:\033[0m TurboAPU does NOT support RDNA iGPUs (680M/780M).")
                         print("680M/660M: use Radeonized; 780M/760M/740M: use nullarc (system driver page).")
                         print("")
-                    else:
-                        selected_kexts.append("NootedRed")
+                    # APU 已单独选驱动：不能落到下面的 WhateverGreen 分支，
+                    # 它们同属 GPU 冲突组，同时提交会互相把对方从 config 里踢掉。
+                    continue
                 elif "Intel" in gpu_props.get("Manufacturer") and self.utils.pci_did(gpu_props.get("Device ID")) in gpu_data.WhateverXeDeviceIDs:
                     print("\n*** Found {} is Intel {} GPU.".format(gpu_name,
                           gpu_props.get("Codename")))
@@ -504,7 +510,7 @@ class KextMaestro:
 
                 selected_kexts.append("WhateverGreen")
 
-        if "Laptop" in hardware_report.get("Motherboard").get("Platform") and ("ASUS" in hardware_report.get("Motherboard").get("Name") or "NootedRed" in selected_kexts):
+        if "Laptop" in hardware_report.get("Motherboard").get("Platform") and ("ASUS" in hardware_report.get("Motherboard").get("Name") or "TurboAPU" in selected_kexts or "NootedRed" in selected_kexts):
             selected_kexts.append("ForgedInvariant")
 
         selected_kexts = [name for name in dict.fromkeys(selected_kexts)
@@ -559,7 +565,13 @@ class KextMaestro:
         }
 
         if bundle_info.get("CFBundleExecutable", "None") == "AppleALC":
-            bundle_libraries["org.ChefKiss.NootedRed"] = "0.8.10"
+            # TurboAPU 官方要求加载顺序 Lilu -> TurboAPU -> AppleALC；
+            # 给 AppleALC 补上对 TurboAPU 的 OSBundleLibraries 伪依赖，
+            # 让 Kernel/Add 的拓扑排序把 TurboAPU 排在 AppleALC 之前。
+            if any(kext.checked and kext.name == "TurboAPU" for kext in self.kexts):
+                bundle_libraries["io.github.weachy.TurboAPU"] = "0.7.4"
+            elif any(kext.checked and kext.name == "NootedRed" for kext in self.kexts):
+                bundle_libraries["org.ChefKiss.NootedRed"] = "0.8.10"
         # SimpleHDA v1.0.3 起不再依赖 AppleALC，不再注入 as.vit9696.AppleALC
         # 伪依赖（否则会强制 AppleALC 进加载链）。它只需 Lilu，已由 requires_kexts 声明。
 

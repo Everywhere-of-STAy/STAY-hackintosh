@@ -146,6 +146,7 @@ DRIVERS = {
         "darwin": "24.99.99",
         "tested": True,
         "vendor": "Lisuan",
+        "vendor_ids": ("4C54",),                # 采集器/第三方报告可能把国产卡标成 Other
         "ids": {"5006"},                        # PCI 4c54:5006，LX 7G100 创始版
         "name_hints": ("LX 7G100", "7G100", "砺算"),
         "codename_hints": (),
@@ -197,8 +198,8 @@ DRIVERS = {
 
 
 def _pid(gpu):
-    """报告里的 '1002-15BF' → '15BF'。"""
-    return str(gpu.get("Device ID") or "").split("-")[-1].strip().upper()
+    """报告里的 '1002-15BF' / '1002:15BF' / '15BF' → '15BF'。"""
+    return str(gpu.get("Device ID") or "").replace(":", "-").split("-")[-1].strip().upper()
 
 
 # STAY 引擎未加载时的后备：与 Scripts/datasets/gpu_data.py 的 WhateverXeDeviceIDs 一致
@@ -237,7 +238,10 @@ def detect(hardware_report):
             continue
         hit = []
         for name, gpu in gpus.items():
-            if str(gpu.get("Manufacturer") or "").lower() != spec["vendor"].lower():
+            did = str(gpu.get("Device ID") or "").upper()
+            vendor_match = str(gpu.get("Manufacturer") or "").lower() == spec["vendor"].lower() or any(
+                did.startswith(prefix) for prefix in spec.get("vendor_ids", ()))
+            if not vendor_match:
                 continue
             pid = _pid(gpu)
             if pid in spec.get("exclude_ids", ()):
@@ -418,13 +422,16 @@ def apply(efi_dir, detected, log_fn):
         # NVRAM Delete：OpenCore 的真实格式是字符串数组，不是 dict。
         # 旧代码写 setdefault(..., {}) 后 deletes[key]=False，遇到上游已生成的 list
         # 会直接 TypeError 让整个 EFI 生成失败；这里兼容被写坏的历史格式。
+        # 只清 csr-active-config，不把 boot-args 加进 Delete：NVRAM→Add 无条件写入，
+        # 而 Delete 会抹掉固件里已装 macOS 的启动参数（1401 keep-boot-args）。
         deletes = cfg.setdefault("NVRAM", {}).setdefault("Delete", {}).setdefault(BOOT_GUID, [])
         if isinstance(deletes, dict):
             deletes = [key for key, value in deletes.items() if value]
             cfg["NVRAM"]["Delete"][BOOT_GUID] = deletes
-        for key in ("boot-args", "csr-active-config"):
-            if key not in deletes:
-                deletes.append(key)
+        if "csr-active-config" not in deletes:
+            deletes.append("csr-active-config")
+        if "boot-args" in deletes:
+            deletes.remove("boot-args")
 
         # PhxBringup.kext 不在 STAY 引擎的 kext_data 里，要自己下载后加进 Kernel/Add
         kexts_dir = os.path.join(efi_dir, "OC", "Kexts")
@@ -696,7 +703,7 @@ def system_drivers(detected, nvidia_module=None, nvidia_cards=None, rdna2_apu=No
         "支持设备：AMD Rembrandt RDNA2 核显 Radeon 680M / 660M（1002:1681，另匹配 1002:164D），"
         "见于 Ryzen 6000 系（6800H/6900HX 等）与 7035 系 APU 笔记本，典型机型联想拯救者 R9000P 2022（Legion 5 Pro 16ARH7H）。"
         "必须设 BIOS/EFI 为仅核显 iGPU-only（Eco）模式，否则独显直连机型点不亮内屏。"
-        "注意：R9000P 2021 是 Cezanne Vega 8 核显（1002:1638），走 NootedRed，不适用本驱动。"
+        "注意：R9000P 2021 是 Cezanne Vega 8 核显（1002:1638），走 TurboAPU，不适用本驱动。"
         "外接显示、睡眠唤醒尚未验收，属于实验性方案。",
         matched=bool(rdna2_apu),
     )

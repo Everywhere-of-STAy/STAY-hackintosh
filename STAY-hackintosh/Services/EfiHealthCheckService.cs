@@ -141,16 +141,21 @@ public static class EfiHealthCheckService
         }
 
         var hasNootRx = enabled.Any(n => n.StartsWith("NootRX", StringComparison.OrdinalIgnoreCase));
+        var hasTurboApu = enabled.Any(n => n.StartsWith("TurboAPU", StringComparison.OrdinalIgnoreCase));
         var hasWeg = enabled.Any(n => n.StartsWith("WhateverGreen", StringComparison.OrdinalIgnoreCase));
         if (hasNootRx && hasWeg)
             issues.Add(new HealthIssue(HealthSeverity.Warning, "显卡驱动冲突：NootRX 与 WhateverGreen 同时启用",
                 "两者都是显卡加速 kext，同时启用会冲突；AMD RDNA2（RX 6000 系）用 NootRX，Intel 核显/NVIDIA 用 WhateverGreen。",
                 "到「EFI 编辑」页按需禁用其中一个。注意：AMD 跑 macOS 26 新版并不需要一律禁用 WhateverGreen，只在这两者同时出现时才需处理。"));
+        else if (hasTurboApu && hasWeg)
+            issues.Add(new HealthIssue(HealthSeverity.Warning, "显卡驱动冲突：TurboAPU 与 WhateverGreen 同时启用",
+                "TurboAPU 官方要求移除 WhateverGreen 等冲突驱动，两者同时加载会导致 AMD Vega APU 图形异常。",
+                "到「EFI 编辑」页禁用 WhateverGreen，保留 Lilu → TurboAPU → AppleALC 的加载顺序。"));
         else
             issues.Add(new HealthIssue(HealthSeverity.Ok, "显卡驱动无冲突",
-                hasNootRx ? "启用 NootRX。" : hasWeg ? "启用 WhateverGreen。" : "未启用 NootRX / WhateverGreen。"));
+                hasNootRx ? "启用 NootRX。" : hasTurboApu ? "启用 TurboAPU。" : hasWeg ? "启用 WhateverGreen。" : "未启用 NootRX / TurboAPU / WhateverGreen。"));
 
-        var needsLilu = new[] { "WhateverGreen", "AppleALC", "VirtualSMC", "RestrictEvents", "NVMeFix", "AirportBrcmFixup" }
+        var needsLilu = new[] { "WhateverGreen", "TurboAPU", "AppleALC", "VirtualSMC", "RestrictEvents", "NVMeFix", "AirportBrcmFixup" }
             .Any(prefix => enabled.Any(n => n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
         if (needsLilu && !enabled.Any(n => n.StartsWith("Lilu", StringComparison.OrdinalIgnoreCase)))
             issues.Add(new HealthIssue(HealthSeverity.Warning, "Lilu 依赖缺失",

@@ -67,8 +67,8 @@ with open(os.path.join(HERE, "nvidia_gsp_ids.json")) as _fh:
 
 
 def _pid(gpu):
-    did = (gpu.get("Device ID") or "").upper()
-    return did[5:] if did.startswith("10DE-") else ""
+    did = str(gpu.get("Device ID") or "").upper().replace(":", "-").strip()
+    return did.split("-")[-1] if did.startswith("10DE-") else ""
 
 
 def supported(gpu):

@@ -251,7 +251,11 @@ public static class EngineRunner
     private static void MergeHistory(string cache, string? offlineJson, List<string> imported,
         Dictionary<string, string> current, IProgress<string>? log)
     {
-        if (imported.Count == 0 || string.IsNullOrEmpty(offlineJson)) return;
+        // 只看 imported 会在「驱动目录已解压、history.json 却只剩 OpenCorePkg 一条」
+        // 时永远补不回记录：EnsureOfflineCache 见目录已在就跳过复制，imported 为空，
+        // 这里直接返回，引擎按缺失历史逐个驱动重新联网下载，离线整包等于失效。
+        // 改为按本地缓存目录是否存在补齐历史，本地已有记录仍优先不覆盖。
+        if (string.IsNullOrEmpty(offlineJson)) return;
         var added = 0;
         try
         {
@@ -265,7 +269,9 @@ public static class EngineRunner
                         name.ValueKind == JsonValueKind.String)
                     {
                         var key = name.GetString()!;
-                        if (imported.Contains(key, StringComparer.OrdinalIgnoreCase) && !current.ContainsKey(key))
+                        if (!current.ContainsKey(key) &&
+                            (imported.Contains(key, StringComparer.OrdinalIgnoreCase) ||
+                             Directory.Exists(Path.Combine(cache, key))))
                         {
                             current[key] = item.GetRawText();
                             added++;

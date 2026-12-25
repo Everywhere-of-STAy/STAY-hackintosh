@@ -2035,7 +2035,8 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "DNVMe", 0x00000000)
     def enable_backlight_controls(self):
         patches = []
 
-        integrated_gpu = list(self.hardware_report.get("GPU").items())[-1][-1]
+        integrated_gpu = next((props for props in (self.hardware_report.get("GPU") or {}).values()
+                               if "Integrated GPU" in str(props.get("Device Type") or "")), {})
         uid_value = 19
         if integrated_gpu.get("Codename") in ("Iron Lake", "Sandy Bridge", "Ivy Bridge"):
             uid_value = 14
@@ -3237,7 +3238,8 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "WMIS", 0x00000000)
         selected_patches = []
 
         if  "Laptop" in hardware_report.get("Motherboard").get("Platform") and \
-            "Integrated GPU" in list(hardware_report.get("GPU").items())[-1][-1].get("Device Type") and \
+            any("Integrated GPU" in str(props.get("Device Type") or "")
+                for props in (hardware_report.get("GPU") or {}).values()) and \
             not "SURFACE" in hardware_report.get("Motherboard").get("Name"):
             selected_patches.append("ALS")
             selected_patches.append("PNLF")
@@ -3270,8 +3272,9 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "WMIS", 0x00000000)
             if not device_id in ("8086-1C3A", "8086-1E3A"):
                 continue
             
-            if  "Sandy Bridge" in hardware_report.get("CPU").get("Codename") and device_id in "8086-1E3A" or \
-                "Ivy Bridge" in hardware_report.get("CPU").get("Codename") and device_id in "8086-1C3A":
+            _cpu_code = str(hardware_report.get("CPU").get("Codename") or "")
+            if  "Sandy Bridge" in _cpu_code and device_id == "8086-1E3A" or \
+                "Ivy Bridge" in _cpu_code and device_id == "8086-1C3A":
                 selected_patches.append("IMEI")
 
         if hardware_report.get("Motherboard").get("Chipset") in chipset_data.IntelChipsets[100:112]:
@@ -3281,12 +3284,14 @@ DefinitionBlock ("", "SSDT", 2, "ZPSS", "WMIS", 0x00000000)
         # 仅 Intel 需要。原写法 else 分支会把 AMD 机也塞进 PLUG，导致 macOS 数出幽灵 CPU、
         # AM5 板在 CoreAnalyticsHub start completed 后挂死（nullmoth/1401 policy: amd-ssdt-plug-off）。
         if "Intel" in hardware_report.get("CPU").get("Manufacturer"):
-            if "Sandy Bridge" in hardware_report.get("CPU").get("Codename") or "Ivy Bridge" in hardware_report.get("CPU").get("Codename"):
+            _cpu_code = str(hardware_report.get("CPU").get("Codename") or "")
+            if "Sandy Bridge" in _cpu_code or "Ivy Bridge" in _cpu_code:
                 selected_patches.append("PM (Legacy)")
             else:
                 selected_patches.append("PLUG")
 
-        if all(network_props.get("Bus Type") == "USB" for network_props in hardware_report.get("Network", {}).values()):
+        # 空 Network 段时 all() 恒真，不能据此判定「全是 USB 网卡」。
+        if hardware_report.get("Network") and all(network_props.get("Bus Type") == "USB" for network_props in hardware_report.get("Network", {}).values()):
             selected_patches.append("RMNE")
 
         # HEDT / Xeon 平台的 RTC 区间缺口修复（SSDT-RTC0-RANGE）。

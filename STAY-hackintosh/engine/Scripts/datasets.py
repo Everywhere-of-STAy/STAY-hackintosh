@@ -414,7 +414,7 @@ IntelGPUDeviceIDs = {
     'Apollo Lake': {'0A84', '1A84', '1A85', '5A84', '5A85'},
     'Gemini Lake': {'3184', '3185'},
     'Kaby Lake': {'5902', '5906', '5908', '590A', '590B', '590E', '5912', '5913', '5915', '5916', '5917', '591A', '591B', '591C', '591D', '591E', '5921', '5923', '5926', '5927', '593B', '87C0'},
-    'Coffee Lake': {'3E90', '3E91', '3E92', '3E93', '3E94', '3E96', '3E98', '3E99', '3E9A', '3E9B', '3E9C', '3EA0', '3EA1', '3EA2', '3EA3', '3EA4', '3EA5', '3EA6', '3EA7', '3EA8', '3EA9', '87CA', '9B21', '9B41', '9BA0', '9BA2', '9BA4', '9BA5', '9BA8', '9BAA', '9BAB', '9BAC', '9BC0', '9BC2', '9BC4', '9BC5', '9BC6', '9BC8', '9BCA', '9BCB', '9BCC', '9BE6', '9BF6'},
+    'Coffee Lake': {'3E90', '3E91', '3E92', '3E93', '3E94', '3E96', '3E98', '3E99', '3E9A', '3E9B', '3E9C', '3EA0', '3EA1', '3EA2', '3EA3', '3EA4', '3EA5', '3EA6', '3EA7', '3EA8', '3EA9', '87CA', '9B21', '9B3E', '9B41', '9BA0', '9BA2', '9BA4', '9BA5', '9BA8', '9BAA', '9BAB', '9BAC', '9BC0', '9BC2', '9BC4', '9BC5', '9BC6', '9BC8', '9BCA', '9BCB', '9BCC', '9BE6', '9BF6'},
     'Cannon Lake': {'5A40', '5A41', '5A42', '5A44', '5A49', '5A4A', '5A4C', '5A50', '5A51', '5A52', '5A54', '5A59', '5A5A', '5A5C'},
     'Ice Lake': {'8A50', '8A51', '8A52', '8A53', '8A54', '8A56', '8A57', '8A58', '8A59', '8A5A', '8A5B', '8A5C', '8A5D', '8A70', '8A71'},
     'Tiger Lake': {'9A40', '9A49', '9A59', '9A60', '9A68', '9A70', '9A78', '9AC0', '9AC9', '9AD9', '9AF8'},
@@ -5311,6 +5311,20 @@ kexts = [
         }
     ),
     KextInfo(
+        name="TurboAPU",
+        description="AMD Vega (GFX9) iGPU graphics and hardware decode driver (BSD-3-Clause)",
+        category="Graphics",
+        min_darwin_version="22.0.0",
+        max_darwin_version="25.99.99",
+        requires_kexts=["Lilu"],
+        conflict_group_id="GPU",
+        download_info={
+            "id": 938046316,
+            "url": "https://github.com/weachy/TurboAPU/releases/download/v0.7.4/TurboAPU-0.7.4-RELEASE.zip",
+            "sha256": "94b9486ee2507d6303ab18e3d0db82b5005ee50c6f513fa043749b71bcf58713"
+        }
+    ),
+    KextInfo(
         name="NootedRed",
         description="The AMD Vega iGPU support kext",
         category="Graphics",
@@ -5608,7 +5622,10 @@ kexts = [
         category="Bluetooth",
         min_darwin_version="23.0.0",
         max_darwin_version="25.99.99",
-        requires_kexts=["Lilu", "IntelBluetoothFirmware", "ForbiddenItlwm"],
+        # 它与 ForbiddenItlwm 是配套的 Wi-Fi + 蓝牙 AWDL 方案，不是「BTLEAdvFixup 依赖
+        # ForbiddenItlwm」。写成依赖后，勾选同冲突组的 IntelBTPatcher 会通过
+        # uncheck_kext(BTLEAdvFixup) 级联取消 ForbiddenItlwm，导致引导后无 Wi-Fi。
+        requires_kexts=["Lilu", "IntelBluetoothFirmware"],
         conflict_group_id="IntelBTPatcher",
         allow_force_load=False,
         github_repo={

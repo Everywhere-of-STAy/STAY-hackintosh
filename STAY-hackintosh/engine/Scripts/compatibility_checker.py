@@ -1,8 +1,11 @@
+from Scripts.datasets import cpu_data
 from Scripts.datasets import gpu_data
 from Scripts.datasets import os_data
 from Scripts.datasets import pci_data
 from Scripts.datasets import codec_layouts
+from Scripts.extra_drivers import amd_gpu
 from Scripts import utils
+import re
 import time
 
 
@@ -165,14 +168,35 @@ class CompatibilityChecker:
                     max_version = "20.99.99"
                 elif device_id in gpu_data.IntelGPUDeviceIDs["Haswell"] | gpu_data.IntelGPUDeviceIDs["Broadwell"]:
                     max_version = "21.99.99"
-                elif device_id in gpu_data.IntelGPUDeviceIDs["Skylake"] | gpu_data.IntelGPUDeviceIDs["Kaby Lake"] | gpu_data.IntelGPUDeviceIDs["Coffee Lake"] and device_id not in ("3E90", "3E93", "3E99", "3E9C", "3EA1", "3EA4", "9B21", "9BA0", "9BA2", "9BA4", "9BA5", "9BA8", "9BAA", "9BAB", "9BAC"):
+                elif device_id in gpu_data.IntelGPUDeviceIDs["Skylake"] | gpu_data.IntelGPUDeviceIDs["Kaby Lake"] | gpu_data.IntelGPUDeviceIDs["Coffee Lake"]:
+                    # 3E90/3E93/3E99/3E9C/3EA1/3EA4/9B21/9BA0/9BA2/9BA4/9BA5/9BA8/
+                    # 9BAA/9BAB/9BAC 是 Coffee Lake UHD 610/620；config_prodigy.igpu_properties
+                    # 明确给这批非原生 ID 注入 device-id=9B3E0000 走 WhateverGreen 仿冒，
+                    # 这里若判 (None, None) 会让整台机器中止安装，仿冒路径永远走不到。
                     pass
                 elif device_id in gpu_data.IntelGPUDeviceIDs["Ice Lake"]:
                     min_version = "19.4.0"
+                elif device_id in gpu_data.IntelGPUDeviceIDs["Rocket Lake"]:
+                    # 11 代桌面 UHD 750/770（4C80/4C8A/4C8B/4C8C/4C90/4C9A）：
+                    # Apple 在 macOS 11.3（Darwin 20.4.0）加入原生支持，既不在
+                    # WhateverXeDeviceIDs 也不在旧 Skylake/Kaby/Coffee 分支里，
+                    # 旧逻辑会直接落到 else 判 (None,None) 中止安装。
+                    min_version = "20.4.0"
                 else:
                     max_version = min_version = None
 
-                if self.is_low_end_intel_cpu(self.hardware_report.get("CPU").get("Processor Name")):
+                # config_prodigy.is_low_end_haswell_plus 会给 Haswell 及更新的 Celeron/Pentium
+                # 注入 Ivy Bridge CPUID 并开 DummyPowerManagement；这里一刀切判不支持会
+                # 让这条已存在的放行路径永远走不到。只有无 spoof 路径的老低端 CPU 才拒绝。
+                _cpu = self.hardware_report.get("CPU") or {}
+                _generations = cpu_data.IntelCPUGenerations
+                _codename = _cpu.get("Codename")
+                _low_end_spoofable = (
+                    "SSE4.2" in (_cpu.get("SIMD Features") or "")
+                    and _codename in _generations
+                    and _generations.index(_codename) <= _generations.index("Haswell-EX")
+                )
+                if self.is_low_end_intel_cpu(_cpu.get("Processor Name") or "") and not _low_end_spoofable:
                     max_version = min_version = None
             elif "AMD" in gpu_manufacturer:
                 # device ID 是硬件铁证；codename 只是采集器给的绰号，可能缺失或写成
@@ -198,6 +222,9 @@ class CompatibilityChecker:
                 _navi1_id = _in(0x7310, 0x731F) or _in(0x7340, 0x734F) or _in(0x7360, 0x736F)
                 _navi2_id = _in(0x73A0, 0x73FF) or _in(0x7420, 0x743F)
                 _navi3_id = _in(0x7448, 0x745F) or _in(0x7470, 0x747F) or _in(0x7480, 0x749F)
+                # RDNA4/Navi 4x（RX 9070/9060，1002:7550-756F / 7590-75AF）：与 amd_gpu.py
+                # 的 1401 分类表一致，固件基础显示可安装可进桌面，不能判 (None,None) 中止安装。
+                _navi4_id = _in(0x7550, 0x756F) or _in(0x7590, 0x75AF)
                 # GCN 1-3 老卡区间（与 amd_gpu.py NATIVE_LEGACY 一致）。
                 _gcn_legacy_id = (
                     _in(0x6600, 0x6667) or _in(0x6780, 0x679F) or _in(0x6800, 0x681F) or
@@ -209,7 +236,23 @@ class CompatibilityChecker:
                 # 型号名兜底：5700/5600/5500 (RDNA1)、Radeon VII (Vega 20)
                 _navi1_name = ("5700" in _gpu_label or "5600 xt" in _gpu_label or "5500" in _gpu_label)
                 _vega20_name = ("radeon vii" in _gpu_label or "vega 20" in _gpu_label)
-                if "Navi 2" in gpu_codename or _navi2_id:
+                # AMD APU 核显与 RDNA 独显共用 "RDNA3/RDNA2" 代号，而 APU 的 PCI DID
+                # （15BF/1681/1638/150E...）不在独显区间内。旧逻辑先命中 RDNA3/RDNA4
+                # 分支：780M（1002:15BF）被当成 RX 7000 独显塞进 OCLP developer mode，
+                # codename 为空时更直接判 (None,None) 中止安装。统一复用 amd_gpu._APUS
+                # 的权威分类（与 kext_maestro 的 TurboAPU 分流同一张表），并把 APU
+                # 分支提到所有独显分支之前。
+                _amd_gpu_class = None
+                if re.fullmatch(r"[0-9A-Fa-f]{4}", device_id):
+                    _amd_gpu_class = amd_gpu.classify({"Device ID": "1002-" + device_id})
+                _is_amd_apu = bool(
+                    _amd_gpu_class and _amd_gpu_class[1] in (amd_gpu.APU_VEGA, amd_gpu.APU_RDNA)
+                ) or gpu_props.get("Device Type") == "Integrated GPU"
+                if _is_amd_apu:
+                    # Apple 无原生驱动，但有 TurboAPU / Radeonized / nullarc 等路径，
+                    # 固件基础显示可装可进桌面，不应判 (None,None) 中止安装。
+                    min_version = "19.0.0"
+                elif "Navi 2" in gpu_codename or _navi2_id:
                     if not "AVX2" in self.hardware_report.get("CPU").get("SIMD Features"):
                         max_version = "21.99.99"
                         ocl_patched_min_version = "22.0.0"
@@ -257,9 +300,11 @@ class CompatibilityChecker:
                         max_version = "21.99.99"
                         ocl_patched_min_version = "22.0.0"
                     min_version = "17.0.0"
-                elif ("Navi 3" in gpu_codename or "RDNA3" in gpu_codename.upper() or _navi3_id):
-                    # RDNA3/Navi 3x（RX 7000 系）：无 Apple 原生驱动，基础显示可装可进桌面，
-                    # 走 OCLP 区间放行、不中止安装（amd_gpu.py 的立场）。
+                elif ("Navi 3" in gpu_codename or "RDNA3" in gpu_codename.upper() or _navi3_id or
+                      "Navi 4" in gpu_codename or "RDNA4" in gpu_codename.upper() or _navi4_id):
+                    # RDNA3/Navi 3x（RX 7000 系）与 RDNA4/Navi 4x（RX 9000 系）：
+                    # 无 Apple 原生驱动，基础显示可装可进桌面，走 OCLP 区间放行、不中止安装
+                    # （amd_gpu.py 的 1401 分类表立场）。
                     ocl_patched_max_version = os_data.get_latest_darwin_version(include_beta=False)
                     ocl_patched_min_version = "22.0.0"
                     max_version = "21.99.99"
@@ -270,14 +315,6 @@ class CompatibilityChecker:
                     # amd_gpu.py 标 NATIVE_LEGACY——老 macOS 原生支持，新 macOS 走基础显示。
                     # 用 device ID 区间兜底，避免 codename 为空时被误判中止安装。
                     max_version = "21.99.99"
-                elif (device_id in ("15D8", "15DD", "15E7", "1636", "1638", "164C", "164E") or
-                      _in(0x1630, 0x169F) or          # Rembrandt/Raphael/Phoenix RDNA2/3 APU 区段
-                      "Radeon 680M" in gpu_name or "Radeon 660M" in gpu_name or
-                      "Rembrandt" in gpu_codename or "Cezanne" in gpu_codename):
-                    # AMD APU 核显（含 R9000P 2022 的 Rembrandt Radeon 680M, 1002:1681）：
-                    # Apple 无原生驱动，但有第三方路径（NootedRed/Radeonized），基础显示可装，
-                    # 不应判 (None,None) 中止安装。
-                    min_version = "19.0.0"
                 else:
                     max_version = min_version = None
             elif "NVIDIA" in gpu_manufacturer:
@@ -291,8 +328,10 @@ class CompatibilityChecker:
                 else:
                     max_version = min_version = None
 
+            # 空 Monitor 段时 all() 恒真，不能据此断言「所有显示器都是 VGA」而判不支持。
             if (max_version == min_version and max_version == None) or \
                 ("Intel" in gpu_manufacturer and device_id.startswith(("01", "04", "0A", "0C", "0D")) and
+                 self.hardware_report.get("Monitor") and
                  all(monitor_info.get("Connector Type") == "VGA" and monitor_info.get("Connected GPU", gpu_name) == gpu_name for monitor_name, monitor_info in self.hardware_report.get("Monitor", {}).items())):
                 gpu_props["Compatibility"] = (None, None)
             else:
@@ -347,11 +386,11 @@ class CompatibilityChecker:
 
     def check_sound_compatibility(self):
         for audio_device, audio_props in self.hardware_report.get("Sound", {}).items():
-            codec_id = audio_props.get("Device ID")
+            codec_id = str(audio_props.get("Device ID") or "")
 
             max_version = min_version = None
 
-            if "USB" in audio_props.get("Bus Type") or \
+            if "USB" in str(audio_props.get("Bus Type") or "") or \
                     codec_id.startswith("1002") or \
                     codec_id.startswith("8086") and not codec_id in pci_data.IntelSSTIDs or \
                     codec_id in codec_layouts.data:
@@ -380,8 +419,8 @@ class CompatibilityChecker:
 
     def check_network_compatibility(self):
         for device_name, device_props in self.hardware_report.get("Network", {}).items():
-            bus_type = device_props.get("Bus Type")
-            device_id = device_props.get("Device ID")
+            bus_type = str(device_props.get("Bus Type") or "")
+            device_id = str(device_props.get("Device ID") or "")
 
             max_version = os_data.get_latest_darwin_version()
             min_version = os_data.get_lowest_darwin_version()
@@ -535,7 +574,11 @@ class CompatibilityChecker:
                 if device_type == "GPU" and device_props.get("Device Type") == "Integrated GPU":
                     device_id = self.utils.pci_did(device_props.get("Device ID"))
 
-                    if device_props.get("Manufacturer") == "AMD" or device_id.startswith(("59", "87C0")):
+                    # AMD APU 的兼容区间已由 check_gpu_compatibility 按 TurboAPU /
+                    # Radeonized / nullarc 路径给出（macOS 13–26），这里再一刀切压回
+                    # Ventura 22.99.99 会与 APU 自身 (25.99.99, 19.0.0) 以及独显
+                    # min_version=24.0.0 矛盾，给出连独显都装不了的矛盾建议。
+                    if device_id.startswith(("59", "87C0")):
                         suggested_macos_version = "22.99.99"
                     elif device_id.startswith(("09", "19")):
                         suggested_macos_version = "21.99.99"

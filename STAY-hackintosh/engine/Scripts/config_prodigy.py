@@ -9,7 +9,6 @@ from Scripts.datasets import codec_layouts
 from Scripts import gathering_files
 from Scripts import smbios
 from Scripts import utils
-import random
 import re
 
 # ── 移植自 nullmoth/1401 policy.py 的实证判定 ──────────────────────────────
@@ -101,7 +100,8 @@ class ConfigProdigy:
         return booter_patch
 
     def is_low_end_intel_cpu(self, processor_name):
-        return any(cpu_branding in processor_name for cpu_branding in ("Celeron", "Pentium"))
+        name = str(processor_name or "")
+        return any(cpu_branding in name for cpu_branding in ("Celeron", "Pentium"))
 
     @staticmethod
     def smbios_supports_apple_secure_boot(smbios_model):
@@ -134,6 +134,44 @@ class ConfigProdigy:
         manufacturer = str(board.get("Manufacturer") or "").upper()
         return "LATITUDE 5290" in name and (not manufacturer or "DELL" in manufacturer)
 
+    @staticmethod
+    def _monitor_on_gpu(monitor, gpu_name, require_non_vga=False):
+        """判断是否有显示器接在 gpu_name 上。
+
+        Windows WMI 采集不到显示器与 GPU 的对应关系，collect.ps1 把
+        Monitor[*].Connected GPU 统一留成空串。空串表示「连接关系未知」，
+        不能当成「这张核显没接显示器」：原来各处 `any(info["Connected GPU"] == gpu_name)`
+        在真实报告下恒为 False，所有 Desktop Intel 核显都会误进 headless 分支
+        （如 9B3E 给 0300C89B 而非 07009B3E，且丢失 stolenmem/fbmem）。
+        只有明确写出别的 GPU 名字时才算没接在这张卡上。
+        """
+        for info in (monitor or {}).values():
+            if not isinstance(info, dict):
+                continue
+            if require_non_vga and info.get("Connector Type") == "VGA":
+                continue
+            connected = str(info.get("Connected GPU") or "")
+            if not connected or connected == gpu_name:
+                return True
+        return False
+
+    @staticmethod
+    def _monitor_resolution(info):
+        """把 'WxH' 解析成 (w, h)；分辨率未知时返回 (0, 0)。
+
+        collect.ps1 的 WMI 显示器可能读不到 ScreenWidth/ScreenHeight，第三方
+        报告也可能省略 Resolution。此前直接 `info.get("Resolution").split("x")`
+        会在任何一台这种机器上抛出 AttributeError，整份 EFI 生成失败。
+        """
+        value = (info or {}).get("Resolution")
+        if isinstance(value, str) and "x" in value:
+            try:
+                w, h = value.lower().split("x", 1)
+                return int(w), int(h)
+            except ValueError:
+                pass
+        return 0, 0
+
     def igpu_properties(self, platform, integrated_gpu, monitor, macos_version, is_dell_5290=False):
         igpu_properties = {}
 
@@ -149,11 +187,11 @@ class ConfigProdigy:
                 igpu_properties["device-id"] = "26010000"
             igpu_properties["AAPL,snb-platform-id"] = "10000300"
             if platform == "Desktop":
-                if not any(monitor_info.get("Connected GPU") == integrated_gpu[0] for monitor_name, monitor_info in monitor.items() if monitor_info.get("Connector Type") != "VGA"):
+                if not self._monitor_on_gpu(monitor, integrated_gpu[0], require_non_vga=True):
                     igpu_properties["AAPL,snb-platform-id"] = "00000500"
                     igpu_properties["device-id"] = "02010000"
             elif platform == "Laptop":
-                if any(tuple(map(int, "1600x900".split("x"))) <= tuple(map(int, monitor_info.get("Resolution").split("x"))) for monitor_name, monitor_info in monitor.items()):
+                if any(self._monitor_resolution(monitor_info) >= (1600, 900) for monitor_name, monitor_info in (monitor or {}).items()):
                     igpu_properties["AAPL00,DualLink"] = "01000000"
                 igpu_properties["AAPL,snb-platform-id"] = "00000100"
         elif device_id.startswith("01"):
@@ -161,7 +199,7 @@ class ConfigProdigy:
             if not device_id in native_supported_ids:
                 igpu_properties["device-id"] = "62010000"
             if platform == "Desktop":
-                if not any(monitor_info.get("Connected GPU") == integrated_gpu[0] for monitor_name, monitor_info in monitor.items() if monitor_info.get("Connector Type") != "VGA"):
+                if not self._monitor_on_gpu(monitor, integrated_gpu[0], require_non_vga=True):
                     igpu_properties["AAPL,ig-platform-id"] = "07006201"
                     return igpu_properties
                 igpu_properties["AAPL,ig-platform-id"] = "0A006601"
@@ -169,7 +207,7 @@ class ConfigProdigy:
                 igpu_properties["AAPL,ig-platform-id"] = "0B006601"
             elif platform == "Laptop":
                 igpu_properties["AAPL,ig-platform-id"] = "03006601"
-                if any(tuple(map(int, "1600x900".split("x"))) <= tuple(map(int, monitor_info.get("Resolution").split("x"))) for monitor_name, monitor_info in monitor.items()):
+                if any(self._monitor_resolution(monitor_info) >= (1600, 900) for monitor_name, monitor_info in (monitor or {}).items()):
                     igpu_properties["AAPL,ig-platform-id"] = "04006601"
                     igpu_properties["framebuffer-memorycount"] = "02000000"
                     igpu_properties["framebuffer-pipecount"] = "02000000"
@@ -182,7 +220,7 @@ class ConfigProdigy:
             if not device_id in native_supported_ids:
                 igpu_properties["device-id"] = "12040000"
             if platform == "Desktop":
-                if not any(monitor_info.get("Connected GPU") == integrated_gpu[0] for monitor_name, monitor_info in monitor.items() if monitor_info.get("Connector Type") != "VGA"):
+                if not self._monitor_on_gpu(monitor, integrated_gpu[0], require_non_vga=True):
                     igpu_properties["AAPL,ig-platform-id"] = "04001204"
                     return igpu_properties
                 igpu_properties["AAPL,ig-platform-id"] = "0300220D"
@@ -219,7 +257,7 @@ class ConfigProdigy:
             if device_id.startswith("191E"):
                 igpu_properties["AAPL,ig-platform-id"] = "00001E19"
             if platform == "Desktop":
-                if not any(monitor_info.get("Connected GPU") == integrated_gpu[0] for monitor_name, monitor_info in monitor.items()):
+                if not self._monitor_on_gpu(monitor, integrated_gpu[0]):
                     igpu_properties["AAPL,ig-platform-id"] = "01001219"
                     return igpu_properties
                 igpu_properties["AAPL,ig-platform-id"] = "00001219"
@@ -243,7 +281,7 @@ class ConfigProdigy:
             if device_id.startswith(("5917", "5916", "5921")):
                 igpu_properties["AAPL,ig-platform-id"] = "00001659"
             if platform == "Desktop":
-                if not any(monitor_info.get("Connected GPU") == integrated_gpu[0] for monitor_name, monitor_info in monitor.items()):
+                if not self._monitor_on_gpu(monitor, integrated_gpu[0]):
                     igpu_properties["AAPL,ig-platform-id"] = "03001259"
                     return igpu_properties
                 igpu_properties["AAPL,ig-platform-id"] = "00001259"
@@ -289,7 +327,7 @@ class ConfigProdigy:
             if not device_id in native_supported_ids:
                 igpu_properties["device-id"] = "9B3E0000"
             if platform == "Desktop":
-                if not any(monitor_info.get("Connected GPU") == integrated_gpu[0] for monitor_name, monitor_info in monitor.items()):
+                if not self._monitor_on_gpu(monitor, integrated_gpu[0]):
                     igpu_properties["AAPL,ig-platform-id"] = "0300913E" if not device_id.startswith(
                         "9B") else "0300C89B"
                     return igpu_properties
@@ -318,7 +356,7 @@ class ConfigProdigy:
             igpu_properties["framebuffer-stolenmem"] = "00003001"
             igpu_properties["framebuffer-fbmem"] = "00009000"
 
-        if any(tuple(map(int, "3840x2160".split("x"))) <= tuple(map(int, monitor_info.get("Resolution").split("x"))) for monitor_name, monitor_info in monitor.items()):
+        if any(self._monitor_resolution(monitor_info) >= (3840, 2160) for monitor_name, monitor_info in (monitor or {}).items()):
             if platform == "Laptop":
                 igpu_properties["enable-max-pixel-clock-override"] = "01000000"
             # 5290 的 con0 定制依赖参考 EFI 里的 stolenmem/fbmem 值，
@@ -377,8 +415,11 @@ class ConfigProdigy:
         recommended_layouts = [layout for layout in available_layouts if self.utils.contains_any(
             recommended_authors, layout.comment)]
 
-        default_layout = random.choice(
-            recommended_layouts or available_layouts)
+        # 默认 layout 必须确定：原来 random.choice 让同一份报告每次重算都换一个
+        # layout-id（10EC-0280 在 3/4 间跳、10EC-0256 在 56/97 间跳），用户没动声卡
+        # 却每次「重新计算并应用」都得到不同的 EFI，声音时有时无。固定取推荐列表
+        # 首项（Mirone / DalianSky 通用 layout），交互选择时用户仍可手动改。
+        default_layout = (recommended_layouts or available_layouts)[0]
 
         while True:
             contents = []
@@ -450,10 +491,10 @@ class ConfigProdigy:
                                     if not device_id in ("8086-1C3A", "8086-1E3A"):
                                         continue
 
-                                    if "Sandy Bridge" in gpu_info.get("Codename") and device_id in "8086-1E3A":
+                                    if "Sandy Bridge" in gpu_info.get("Codename") and device_id == "8086-1E3A":
                                         add_device_property(device_info.get(
                                             "PCI Path", "PciRoot(0x0)/Pci(0x16,0x0)"), {"device-id": "3A1C0000"})
-                                    elif "Ivy Bridge" in gpu_info.get("Codename") and device_id in "8086-1C3A":
+                                    elif "Ivy Bridge" in gpu_info.get("Codename") and device_id == "8086-1C3A":
                                         add_device_property(device_info.get(
                                             "PCI Path", "PciRoot(0x0)/Pci(0x16,0x0)"), {"device-id": "3A1E0000"})
                 elif gpu_info.get("Device Type") == "Discrete GPU":
@@ -602,11 +643,13 @@ class ConfigProdigy:
             return cpu_codename.endswith(("-X", "-P", "-W", "-E", "-EP", "-EX"))
 
         if cpu_codename in cpu_data.IntelCPUGenerations[66:]:
-            return "Xeon" in processor_name
+            return "Xeon" in str(processor_name or "")
 
         return False
 
     def spoof_cpuid(self, processor_name, cpu_codename, macos_version):
+        processor_name = str(processor_name or "")
+        cpu_codename = str(cpu_codename or "")
         if self.is_low_end_haswell_plus(processor_name, cpu_codename):
             return self.cpuids.get("Ivy Bridge")
         elif "Haswell" in cpu_codename and self.is_intel_hedt_cpu(processor_name, cpu_codename):
@@ -741,14 +784,15 @@ class ConfigProdigy:
                 boot_args.append("-lilubetaall")
 
             if kext.name == "WhateverGreen":
-                if any(tuple(map(int, "3840x2160".split("x"))) <= tuple(map(int, monitor_info.get("Resolution").split("x"))) for monitor_name, monitor_info in hardware_report.get("Monitor", {}).items()) and \
+                if any(self._monitor_resolution(monitor_info) >= (3840, 2160) for monitor_name, monitor_info in (hardware_report.get("Monitor") or {}).items()) and \
                         self.utils.parse_darwin_version(macos_version) < self.utils.parse_darwin_version("20.0.0"):
                     boot_args.append("-cdfon")
 
-                if "Intel" in hardware_report.get("CPU").get("Manufacturer") and \
-                        "Integrated GPU" in list(hardware_report.get("GPU").items())[-1][-1].get("Device Type"):
-                    intergrated_gpu = list(
-                        hardware_report.get("GPU").items())[-1]
+                # 按 Device Type 找核显，不假设 GPU 字典顺序（collect.ps1 按 PnP 枚举）。
+                _igpu_item = next(((name, props) for name, props in (hardware_report.get("GPU") or {}).items()
+                                   if "Integrated GPU" in str(props.get("Device Type") or "")), None)
+                if "Intel" in hardware_report.get("CPU").get("Manufacturer") and _igpu_item is not None:
+                    intergrated_gpu = _igpu_item
                     if intergrated_gpu[-1].get("OCLP Compatibility"):
                         boot_args.append("ipc_control_port_options=0")
 
@@ -757,16 +801,17 @@ class ConfigProdigy:
 
                     _igpu_did = self.utils.pci_did(intergrated_gpu[-1].get("Device ID"))
                     if "Desktop" in hardware_report.get("Motherboard").get("Platform"):
-                        if any(monitor_info.get("Connected GPU") == intergrated_gpu[0] for monitor_name, monitor_info in hardware_report.get("Monitor", {}).items()) and _igpu_did.startswith(("3E", "87", "9B")) and self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("19.4.0"):
+                        if self._monitor_on_gpu(hardware_report.get("Monitor"), intergrated_gpu[0]) and _igpu_did.startswith(("3E", "87", "9B")) and self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("19.4.0"):
                             boot_args.append("igfxonln=1")
-                        if any(monitor_info.get("Connector Type") in ("DVI", "HDMI") for monitor_name, monitor_info in hardware_report.get("Monitor", {}).items() if monitor_info.get("Connected GPU") == intergrated_gpu[0]):
+                        if self._monitor_on_gpu(hardware_report.get("Monitor"), intergrated_gpu[0]) and any(monitor_info.get("Connector Type") in ("DVI", "HDMI") for monitor_info in (hardware_report.get("Monitor") or {}).values() if isinstance(monitor_info, dict)):
                             boot_args.append("-igfxvesa")
                     elif "Laptop" in hardware_report.get("Motherboard").get("Platform"):
                         if _igpu_did.startswith(("59", "8C", "3E", "87", "9B")) and _igpu_did != "5917":
                             boot_args.append("-igfxbl{}".format("t" if self.utils.parse_darwin_version(
                                 macos_version) >= self.utils.parse_darwin_version("22.5.0") else "r"))
 
-                discrete_gpu = list(hardware_report.get("GPU").items())[0][-1]
+                discrete_gpu = next((props for props in (hardware_report.get("GPU") or {}).values()
+                                     if "Discrete GPU" in str(props.get("Device Type") or "")), {})
                 if discrete_gpu.get("Device Type") == "Discrete GPU":
                     if "Navi" in discrete_gpu.get("Codename"):
                         boot_args.append("agdpmod=pikera")
@@ -1008,7 +1053,7 @@ class ConfigProdigy:
         #   - insanelymac 355215 (HP ZBook 11 代) / 356193 两条独立帖同样结论。
         # 原判定只给 HEDT，漏掉全部 Tiger Lake → 11235U 等 11 代低压 U 卡 EB。
         # 用代号锚点判定（Tiger Lake 代号本身即锚点，不受列表下标漂移影响）。
-        _cpu_codename = hardware_report.get("CPU").get("Codename")
+        _cpu_codename = str(hardware_report.get("CPU").get("Codename") or "")
         config["Kernel"]["Quirks"]["AppleXcpmExtraMsrs"] = (
             self.is_intel_hedt_cpu(hardware_report.get("CPU").get("Processor Name"),
                                    _cpu_codename)
@@ -1206,10 +1251,10 @@ class ConfigProdigy:
                     revpatch.append("cpuname")
                 config["PlatformInfo"]["Generic"]["ProcessorType"] = 1537 if int(
                     hardware_report.get("CPU").get("Core Count")) < 8 else 3841
-            if "Intel" in hardware_report.get("CPU").get("Manufacturer") and \
-                    "Integrated GPU" in list(hardware_report.get("GPU").items())[-1][-1].get("Device Type"):
-                intergrated_gpu = list(
-                    hardware_report.get("GPU").items())[-1][-1]
+            _igpu_props = next((props for props in (hardware_report.get("GPU") or {}).values()
+                                if "Integrated GPU" in str(props.get("Device Type") or "")), None)
+            if "Intel" in hardware_report.get("CPU").get("Manufacturer") and _igpu_props is not None:
+                intergrated_gpu = _igpu_props
                 if intergrated_gpu.get("OCLP Compatibility"):
                     config["NVRAM"]["Add"]["4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102"]["OCLP-Settings"] = "-allow_amfi"
                     if self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version("20.4.0"):

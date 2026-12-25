@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using Windows.UI.ViewManagement;
 
 namespace StayHackintosh.Services;
 
@@ -78,6 +79,19 @@ public static class AppThemeService
     private static readonly Theme SystemLight = Themes[1];
     private static readonly Theme SystemDark = Themes[2];
 
+    // App.xaml 里声明的强调色覆盖键：高对比度时必须撤掉，交回 WinUI 系统高对比度字典。
+    private static readonly string[] AccentOverrideKeys =
+    {
+        "SystemAccentColor", "SystemAccentColorLight1", "SystemAccentColorLight2", "SystemAccentColorLight3",
+        "SystemAccentColorDark1", "SystemAccentColorDark2", "SystemAccentColorDark3",
+        "AccentFillColorDefaultBrush", "AccentFillColorSecondaryBrush", "AccentFillColorTertiaryBrush",
+        "AccentFillColorSelectedTextBackgroundBrush", "AccentStrokeColorDefaultBrush",
+        "TextOnAccentFillColorPrimaryBrush", "TextOnAccentFillColorSelectedTextBrush"
+    };
+
+    private static AccessibilitySettings? _accessibilitySettings;
+    private static bool _highContrastListenerReady;
+
     public static string CurrentKey
     {
         get
@@ -102,6 +116,16 @@ public static class AppThemeService
     public static void Apply(string key)
     {
         if (StayHackintosh.App.MainWindowInstance == null) return;
+
+        EnsureHighContrastListener();
+
+        // 系统高对比度下不能覆盖强调色，也不能叠半透明装饰：
+        // 否则文字/背景对比度由主题色决定而非系统高对比度色，违反无障碍要求。
+        if (IsHighContrast())
+        {
+            ApplyHighContrast();
+            return;
+        }
 
         // 旧版本键映射到现行主题，升级后设置页不会出现空白选中项。
         key = key switch
@@ -131,6 +155,66 @@ public static class AppThemeService
         ApplyBackdrop(effective);
         (StayHackintosh.App.MainWindowInstance as MainWindow)?.ApplyWindowBorderColor(effective);
         PerfLog.Mark("APPLY: done");
+    }
+
+    /// <summary>监听系统高对比度开关，运行期切换时立即回到（或恢复）应用主题。</summary>
+    private static void EnsureHighContrastListener()
+    {
+        if (_highContrastListenerReady) return;
+        _highContrastListenerReady = true;
+        try
+        {
+            _accessibilitySettings = new AccessibilitySettings();
+            _accessibilitySettings.HighContrastChanged += (_, _) =>
+            {
+                var main = StayHackintosh.App.MainWindowInstance;
+                main?.DispatcherQueue.TryEnqueue(() =>
+                {
+                    try { Apply(CurrentKey); }
+                    catch (Exception ex) { WriteDiag("HC changed: " + ex.Message); }
+                });
+            };
+        }
+        catch (Exception ex) { WriteDiag("HC listener: " + ex.Message); }
+    }
+
+    private static bool IsHighContrast()
+    {
+        try
+        {
+            if (_accessibilitySettings != null) return _accessibilitySettings.HighContrast;
+        }
+        catch { }
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Control Panel\Accessibility\HighContrast");
+            var flags = key?.GetValue("Flags") as string;
+            return flags != null && int.TryParse(flags, out var v) && (v & 1) != 0;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>撤掉本地强调色覆盖，背景装饰全透明，让系统高对比度画刷完整生效。</summary>
+    private static void ApplyHighContrast()
+    {
+        var res = Application.Current.Resources;
+        var dict = (IDictionary<object, object>)res;
+        foreach (var key in AccentOverrideKeys)
+        {
+            try { dict.Remove(key); }
+            catch (Exception ex) { WriteDiag("HC remove " + key + ": " + ex.Message); }
+        }
+        var transparent = Windows.UI.Color.FromArgb(0, 0, 0, 0);
+        SetBrush(res, "StayBackdropBrush", transparent);
+        SetBrush(res, "StaySidebarBrush", transparent);
+        SetGradientStart(res, "StayGlowTopBrush", transparent);
+        SetGradientStart(res, "StayGlowBottomBrush", transparent);
+        if (StayHackintosh.App.MainWindowInstance is { Content: FrameworkElement root })
+        {
+            try { root.RequestedTheme = ElementTheme.Default; }
+            catch (Exception ex) { WriteDiag("HC RequestedTheme: " + ex.Message); }
+        }
     }
 
     private static void ApplyAccent(Theme theme)

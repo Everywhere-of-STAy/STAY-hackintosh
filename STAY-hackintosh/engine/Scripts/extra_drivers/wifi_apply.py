@@ -103,8 +103,6 @@ INJECTION = {
         "boot_args": ("-btleadv",),
         # README：必须用原生 Wi-Fi 栈，撤掉 OCLP Modern Wireless 留下的 Block。
         "remove_blocks": ("com.apple.iokit.IOSkywalkFamily",),
-        # OpenCore 只写 NVRAM→Delete 里列出的键，boot-args 必须同时列进去。
-        "nvram_delete": ("boot-args",),
         "kext_kernels": {"BlueToolFixup.kext": ("21.0.0", ""),
                          "BTLEAdvFixup.kext": ("21.0.0", "")},
         "kext_kernels_by_darwin": {
@@ -127,7 +125,6 @@ INJECTION = {
                      "BTLEAdvFixup.kext", "AirportIntel.kext"),),
         "boot_args": ("-btleadv",),
         "remove_blocks": ("com.apple.iokit.IOSkywalkFamily",),
-        "nvram_delete": ("boot-args",),
         "kext_kernels": {"BlueToolFixup.kext": ("21.0.0", ""),
                          "BTLEAdvFixup.kext": ("21.0.0", ""),
                          "AirportIntel.kext": ("23.4.0", "23.99.99")},

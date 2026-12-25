@@ -54,12 +54,22 @@ class HardwareCustomizer:
                     needs_oclp = True
                     continue
 
-                device_compatibility = device_props.get("Compatibility", (os_data.get_latest_darwin_version(), os_data.get_lowest_darwin_version()))
+                device_compatibility = device_props.get("Compatibility") or (os_data.get_latest_darwin_version(), os_data.get_lowest_darwin_version())
+                # (None, None) 在 GPU / 存储控制器里表示「明确不支持」，在声卡、网卡、
+                # 蓝牙、读卡器里表示「引擎未收录该 ID」。后一类设备有第三方驱动路径，
+                # 当不兼容写进 disabled_devices 会让它从 customized_hardware 消失、
+                # 漏装驱动甚至被 ACPI 补丁屏蔽；未收录的一律保留，只禁用明确不支持的。
+                if device_compatibility[0] is None or device_compatibility[-1] is None:
+                    if device_type in ("GPU", "Storage Controllers"):
+                        self.disabled_devices["{}: {}{}".format(device_props["Device Type"] if not "Unknown" in device_props.get("Device Type", "Unknown") else device_type, device_name, "" if not device_props.get("Audio Endpoints") else " ({})".format(", ".join(device_props.get("Audio Endpoints"))))] = device_props
+                    else:
+                        self.customized_hardware[device_type][device_name] = device_props
+                    continue
 
                 try:
                     is_compatible = self.utils.parse_darwin_version(device_compatibility[0]) >= self.utils.parse_darwin_version(macos_version) >= self.utils.parse_darwin_version(device_compatibility[-1])
                 except Exception:
-                    is_compatible = False
+                    is_compatible = True
 
                 if is_compatible:
                     self.customized_hardware[device_type][device_name] = device_props
@@ -87,7 +97,7 @@ class HardwareCustomizer:
                     device_id = device_props.get("Device ID", "Unknown")
                     print("{:<13} {:<42} {}".format(device_type, device_name[:38], device_id))
             print("")
-            print("同类其它设备已禁用。")
+            print("同类其它设备未启用。")
             print("")
             self.utils.request_input()
         
@@ -117,8 +127,9 @@ class HardwareCustomizer:
     def _handle_device_selection(self, device_type):
         devices = self._get_compatible_devices(device_type)
         device_groups = None
+        forced_igpu = {}
 
-        if len(devices) > 1:       
+        if len(devices) > 1:
             print("\n*** Multiple {} Devices Detected".format(device_type))
             if device_type == "WiFi" or device_type == "Bluetooth":
                 print(f"macOS works best with only one {device_type} device enabled.")
@@ -151,24 +162,45 @@ class HardwareCustomizer:
 
                     _other_indices.add(index)
 
-                if _apu_index or _navi_22_indices:
+                # APU 可能排在 GPU 列表第 0 位，不能用布尔真假判断存在性：
+                # 否则 _apu_index == 0 时 APU 组合分支被跳过，R9000P 的核显
+                # 在默认单卡方案里被静默删掉（既不进 customized 也不进 disabled）。
+                if _apu_index is not None or _navi_22_indices:
                     print("多显卡同时启用可能导致驱动冲突。")
-                
+
                 device_groups = []
-                if _apu_index:
+                if _apu_index is not None:
                     device_groups.append({_apu_index} | _other_indices)
                 if _navi_22_indices:
                     device_groups.append(_navi_22_indices | _other_indices)
                 if _navi_indices or _intel_gpu_indices or _other_indices:
                     device_groups.append(_navi_indices | _intel_gpu_indices | _other_indices)
-                
-            selected_devices = self._select_device(device_type, devices, device_groups)
+
+                # 核显（Intel 或 AMD APU）负责内接屏显示输出，与独显共存，
+                # 不该参与「只用一张卡」的取舍：把它当可禁用项会在非交互默认
+                # 选单卡时把核显删掉，独显机型黑屏。R9000P 2021/2022 的
+                # Cezanne/Rembrandt APU 与 RTX 独显同理，必须一起保留。
+                forced_igpu = {name: props for name, props in devices.items()
+                               if props.get("Device Type") == "Integrated GPU"
+                               and props.get("Manufacturer") in ("Intel", "AMD")}
+                if forced_igpu:
+                    old_order = list(devices)
+                    devices = {name: props for name, props in devices.items() if name not in forced_igpu}
+                    index_map = {old_order.index(name): i for i, name in enumerate(devices)}
+                    device_groups = [{index_map[i] for i in group if i in index_map}
+                                     for group in (device_groups or [])]
+                    device_groups = [g for g in device_groups if g]
+
+            selected_devices = list(self._select_device(device_type, devices, device_groups)) if devices else []
+            for name, props in forced_igpu.items():
+                if name not in selected_devices:
+                    selected_devices.append(name)
+                    self.selected_devices.setdefault(device_type, {})[name] = props
             if selected_devices:
                 for selected_device in selected_devices:
-                    if not device_type in self.selected_devices:
-                        self.selected_devices[device_type] = {}
-
-                    self.selected_devices[device_type][selected_device] = devices[selected_device]
+                    if selected_device in self.selected_devices.get(device_type, {}):
+                        continue  # Intel 核显已直接保留
+                    self.selected_devices.setdefault(device_type, {})[selected_device] = devices[selected_device]
 
     def _get_compatible_devices(self, device_type):
         compatible_devices = {}
@@ -232,13 +264,13 @@ class HardwareCustomizer:
                     if group_devices and (group_devices, group_indices, group_compatibility) not in valid_combinations:
                         valid_combinations.append((group_devices, group_indices, group_compatibility))
 
-            valid_combinations.sort(key=lambda x: (len(x[0]), x[2][0]))
-            
+            valid_combinations.sort(key=lambda x: (len(x[0]), x[2][0] if x[2] else ""))
+
             for idx, (group_devices, _, group_compatibility) in enumerate(valid_combinations, start=1):
                 print("{}. {}".format(idx, " + ".join(group_devices)))
                 if group_compatibility:
                     print("   Compatibility: {}".format(self.compatibility_checker.show_macos_compatibility(group_compatibility)))
-                if len(group_devices) == 1:
+                if len(group_devices) == 1 and group_compatibility:
                     device_props = devices[group_devices[0]]
                     if device_props.get("OCLP Compatibility"):
                         oclp_compatibility = device_props.get("OCLP Compatibility")
@@ -274,7 +306,7 @@ class HardwareCustomizer:
                 
                 if device_props.get("OCLP Compatibility"):
                     oclp_compatibility = device_props.get("OCLP Compatibility")
-                    if self.utils.parse_darwin_version(oclp_compatibility[0]) > self.utils.parse_darwin_version(compatibility[0]):
+                    if self.utils.parse_darwin_version(oclp_compatibility[0]) > self.utils.parse_darwin_version(compatibility[0] if compatibility else os_data.get_lowest_darwin_version()):
                         print("   OCLP Compatibility: {}".format(self.compatibility_checker.show_macos_compatibility((oclp_compatibility[0], os_data.get_lowest_darwin_version()))))
                 print()
             
@@ -306,10 +338,11 @@ class HardwareCustomizer:
         else:
             hardware_category = device_type
 
+        # 同类多选时未选中的设备只是「不作为主设备」，不是「明确不兼容」：
+        # 写进 disabled_devices 会让 select_acpi_patches 启用 Disable Devices、
+        # disable_unsupported_device 生成 SSDT-Disable_*，把硬件从 ACPI 层彻底屏蔽。
         if (hardware_category in self.customized_hardware and device_name in self.customized_hardware[hardware_category]):
             del self.customized_hardware[hardware_category][device_name]
-            
+
             if not self.customized_hardware[hardware_category]:
                 del self.customized_hardware[hardware_category]
-        
-        self.disabled_devices["{}: {}".format(hardware_category, device_name)] = device_props

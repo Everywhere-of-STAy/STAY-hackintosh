@@ -94,14 +94,21 @@ RDNA4_COMMUNITY = ("RX4Darwin/AMDRadeonRDNA4 (BSD-3)", "Almosst-DEV/Cobalt64 (MI
 
 
 def device_id(gpu):
-    """The 16-bit AMD device ID as an int, or None if this GPU is not an AMD (vendor 1002) device."""
-    did = (gpu.get("Device ID") or "").upper()
-    if not did.startswith(AMD_VENDOR + "-"):
+    """The 16-bit AMD device ID as an int, or None if this GPU is not an AMD (vendor 1002) device.
+
+    Accepts the same ID spellings as utils.pci_did: '1002-1681', '1002:1681',
+    '1002-1681-00' and bare '1681'. Previously only '1002-DDDD' worked, so
+    kext_maestro's TurboAPU / Radeonized split silently missed reports using
+    ':' or a bare device ID and installed no APU driver at all.
+    """
+    raw = str(gpu.get("Device ID") or "").upper().replace(":", "-")
+    parts = [p.strip() for p in raw.split("-") if p.strip()]
+    if len(parts) >= 2 and parts[0] != AMD_VENDOR:
         return None
-    try:
-        return int(did.split("-", 1)[1], 16)
-    except (ValueError, IndexError):
+    did = parts[1] if len(parts) >= 2 else (parts[0] if parts else "")
+    if len(did) != 4 or any(c not in "0123456789ABCDEF" for c in did):
         return None
+    return int(did, 16)
 
 
 def classify(gpu):
@@ -136,8 +143,8 @@ _NOTE = {
             ", ".join(RDNA4_COMMUNITY) + ") currently cover only the RX 9070 (Navi 48), not this card; full "
             "acceleration is not yet available for any RDNA 4 GPU."),
     APU_VEGA: ("Graphics: {name} ({family}) AMD integrated graphics has no Apple driver. macOS installs on the "
-               "firmware framebuffer (basic display). The community NootedRed kext supports this iGPU, but its licence "
-               "stops 1401 from bundling it; install NootedRed yourself for acceleration."),
+               "firmware framebuffer (basic display). The BSD-3-Clause TurboAPU kext bridges Apple's AMDRadeonX5000/X6000 "
+               "stack for this iGPU on macOS 13-26 (graphics + hardware decode); it is bundled by the EFI engine."),
     APU_RDNA: ("Graphics: {name} ({family}) AMD integrated graphics has no Apple driver and no proven community driver "
                "(NootedRed does not reliably accelerate RDNA iGPUs). macOS installs on the firmware framebuffer "
                "(basic display: desktop and apps work, no acceleration). Use a discrete supported GPU for acceleration."),

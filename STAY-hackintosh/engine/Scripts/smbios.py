@@ -103,7 +103,13 @@ class SMBIOS:
         elif ("Sandy Bridge" in codename or "Ivy Bridge" in codename) and self.utils.parse_darwin_version(macos_version) < self.utils.parse_darwin_version("22.0.0"):
             smbios_model = "MacPro6,1"
 
-        if platform != "Laptop" and list(hardware_report.get("GPU").items())[-1][-1].get("Device Type") != "Integrated GPU":
+        # 核显判定必须看整张 GPU 表，不能假设 dict 里「最后一个是核显、第一个是独显」：
+        # collect.ps1 按 PnP 枚举顺序输出，同一台机器两种顺序都会出现；原写法在第 106 行
+        # 看 [-1]、第 120/127/134/144 行看 [0]，顺序一反就把桌面核显机配成 MacPro6,1。
+        has_igpu = any("Integrated GPU" in str(props.get("Device Type") or "")
+                       for props in (hardware_report.get("GPU") or {}).values()
+                       if isinstance(props, dict))
+        if platform != "Laptop" and not has_igpu:
             return smbios_model
         
         if codename in ("Arrandale", "Clarksfield"):
@@ -117,21 +123,21 @@ class SMBIOS:
                 smbios_model = "MacBookPro8,1" if int(hardware_report.get("CPU").get("Core Count")) < 4 else "MacBookPro8,2"
         elif "Ivy Bridge" in codename:
             if "Desktop" in platform:
-                smbios_model = "iMac13,1" if "Integrated GPU" in list(hardware_report.get("GPU").items())[0][-1].get("Device Type") else "iMac13,2"
+                smbios_model = "iMac13,1" if has_igpu else "iMac13,2"
             elif "NUC" in platform:
                 smbios_model = "Macmini6,1" if int(hardware_report.get("CPU").get("Core Count")) < 4 else "Macmini6,2"
             elif "Laptop" in platform:
                 smbios_model = "MacBookPro10,2" if int(hardware_report.get("CPU").get("Core Count")) < 4 else "MacBookPro10,1"
         elif "Haswell" in codename:
             if "Desktop" in platform:
-                smbios_model = "iMac14,4" if "Integrated GPU" in list(hardware_report.get("GPU").items())[0][-1].get("Device Type") else "iMac15,1"
+                smbios_model = "iMac14,4" if has_igpu else "iMac15,1"
             elif "NUC" in platform:
                 smbios_model = "Macmini7,1"
             elif "Laptop" in platform:
                 smbios_model = "MacBookPro11,1" if int(hardware_report.get("CPU").get("Core Count")) < 4 else "MacBookPro11,5"
         elif "Broadwell" in codename:
             if "Desktop" in platform:
-                smbios_model = "iMac16,2" if "Integrated GPU" in list(hardware_report.get("GPU").items())[0][-1].get("Device Type") else "iMac17,1"
+                smbios_model = "iMac16,2" if has_igpu else "iMac17,1"
             elif "NUC" in platform:
                 smbios_model = "iMac16,1"
             elif "Laptop" in platform:
@@ -141,7 +147,7 @@ class SMBIOS:
             if "Laptop" in platform:
                 smbios_model = "MacBookPro13,1" if int(hardware_report.get("CPU").get("Core Count")) < 4 else "MacBookPro13,3"
         elif "Amber Lake" in codename or "Kaby Lake" in codename:
-            smbios_model = "iMac18,1" if "Integrated GPU" in list(hardware_report.get("GPU").items())[0][-1].get("Device Type") else "iMac18,3"
+            smbios_model = "iMac18,1" if has_igpu else "iMac18,3"
             if "Laptop" in platform:
                 smbios_model = "MacBookPro14,1" if int(hardware_report.get("CPU").get("Core Count")) < 4 else "MacBookPro14,3"
         elif "Cannon Lake" in codename or "Whiskey Lake" in codename or "Coffee Lake" in codename or "Comet Lake" in codename:

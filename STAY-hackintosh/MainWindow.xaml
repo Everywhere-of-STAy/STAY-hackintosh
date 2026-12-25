@@ -80,86 +80,98 @@
                 </StackPanel>
 
                 <ListView x:Name="StepNav" Grid.Row="1"
+                          AutomationProperties.Name="主导航"
                           SelectionMode="Single"
                           ItemContainerStyle="{StaticResource StayNavItemStyle}"
                           SelectionChanged="StepNav_SelectionChanged">
                     <!-- 「开始」分组 -->
-                    <ListViewItem Tag="home">
+                    <ListViewItem Tag="home" AutomationProperties.Name="首页">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE80F;" FontFamily="{StaticResource StayIconFontFamily}" FontSize="{StaticResource StayIconFontSize}" />
+                            <FontIcon Glyph="&#xE80F;" FontFamily="{StaticResource StayIconFontFamily}"
+                                      FontSize="{StaticResource StayIconFontSize}" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Grid.Column="1" Text="首页" />
                         </Grid>
                     </ListViewItem>
-                    <ListViewItem Tag="guide">
+                    <ListViewItem Tag="guide" AutomationProperties.Name="使用指南">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE8F1;" FontFamily="{StaticResource StayIconFontFamily}" FontSize="{StaticResource StayIconFontSize}" />
+                            <FontIcon Glyph="&#xE8F1;" FontFamily="{StaticResource StayIconFontFamily}"
+                                      FontSize="{StaticResource StayIconFontSize}" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Grid.Column="1" Text="使用指南" />
                         </Grid>
                     </ListViewItem>
                     <!-- 「主流程」分组 -->
-                    <ListViewItem Tag="hardware">
+                    <ListViewItem Tag="hardware" AutomationProperties.Name="硬件检测">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE772;" FontFamily="{StaticResource StayIconFontFamily}" FontSize="{StaticResource StayIconFontSize}" />
+                            <FontIcon Glyph="&#xE772;" FontFamily="{StaticResource StayIconFontFamily}"
+                                      FontSize="{StaticResource StayIconFontSize}" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Grid.Column="1" Text="硬件检测" />
                         </Grid>
                     </ListViewItem>
-                    <ListViewItem Tag="compat">
+                    <ListViewItem Tag="compat" AutomationProperties.Name="兼容性">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE73E;" FontFamily="{StaticResource StayIconFontFamily}" FontSize="{StaticResource StayIconFontSize}" />
+                            <FontIcon Glyph="&#xE73E;" FontFamily="{StaticResource StayIconFontFamily}"
+                                      FontSize="{StaticResource StayIconFontSize}" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Grid.Column="1" Text="兼容性" />
                         </Grid>
                     </ListViewItem>
-                    <ListViewItem Tag="custom">
+                    <ListViewItem Tag="custom" AutomationProperties.Name="自定义选项">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE790;" FontFamily="{StaticResource StayIconFontFamily}" FontSize="{StaticResource StayIconFontSize}" />
+                            <FontIcon Glyph="&#xE790;" FontFamily="{StaticResource StayIconFontFamily}"
+                                      FontSize="{StaticResource StayIconFontSize}" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Grid.Column="1" Text="自定义选项" />
                         </Grid>
                     </ListViewItem>
-                    <ListViewItem Tag="build">
+                    <ListViewItem Tag="build" AutomationProperties.Name="生成 EFI">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE74E;" FontFamily="{StaticResource StayIconFontFamily}" FontSize="{StaticResource StayIconFontSize}" />
+                            <FontIcon Glyph="&#xE74E;" FontFamily="{StaticResource StayIconFontFamily}"
+                                      FontSize="{StaticResource StayIconFontSize}" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Grid.Column="1" Text="生成 EFI" />
                         </Grid>
                     </ListViewItem>
                     <!-- 「工具箱」分组 -->
-                    <ListViewItem Tag="sysdriver">
+                    <ListViewItem Tag="sysdriver" AutomationProperties.Name="系统内驱动">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE90F;" FontFamily="{StaticResource StayIconFontFamily}" FontSize="{StaticResource StayIconFontSize}" />
+                            <FontIcon Glyph="&#xE90F;" FontFamily="{StaticResource StayIconFontFamily}"
+                                      FontSize="{StaticResource StayIconFontSize}" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Grid.Column="1" Text="系统内驱动" />
                         </Grid>
                     </ListViewItem>
-                    <ListViewItem Tag="usbmap">
+                    <ListViewItem Tag="usbmap" AutomationProperties.Name="USB 定制">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE88E;" FontFamily="{StaticResource StayIconFontFamily}" FontSize="{StaticResource StayIconFontSize}" />
+                            <FontIcon Glyph="&#xE88E;" FontFamily="{StaticResource StayIconFontFamily}"
+                                      FontSize="{StaticResource StayIconFontSize}" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Grid.Column="1" Text="USB 定制" />
                         </Grid>
                     </ListViewItem>
-                    <ListViewItem Tag="ssdt">
+                    <ListViewItem Tag="ssdt" AutomationProperties.Name="定制 SSDT">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE8D2;" FontFamily="{StaticResource StayIconFontFamily}" FontSize="{StaticResource StayIconFontSize}" />
+                            <FontIcon Glyph="&#xE8D2;" FontFamily="{StaticResource StayIconFontFamily}"
+                                      FontSize="{StaticResource StayIconFontSize}" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Grid.Column="1" Text="定制 SSDT" />
                         </Grid>
                     </ListViewItem>
-                    <ListViewItem Tag="theme">
+                    <ListViewItem Tag="theme" AutomationProperties.Name="主题">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE793;" FontFamily="{StaticResource StayIconFontFamily}" FontSize="{StaticResource StayIconFontSize}" />
+                            <FontIcon Glyph="&#xE793;" FontFamily="{StaticResource StayIconFontFamily}"
+                                      FontSize="{StaticResource StayIconFontSize}" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Grid.Column="1" Text="主题" />
                         </Grid>
                     </ListViewItem>
-                    <ListViewItem Tag="image">
+                    <ListViewItem Tag="image" AutomationProperties.Name="制作启动盘">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE896;" FontFamily="{StaticResource StayIconFontFamily}" FontSize="{StaticResource StayIconFontSize}" />
+                            <FontIcon Glyph="&#xE896;" FontFamily="{StaticResource StayIconFontFamily}"
+                                      FontSize="{StaticResource StayIconFontSize}" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Grid.Column="1" Text="制作启动盘" />
                         </Grid>
                     </ListViewItem>
@@ -167,6 +179,7 @@
 
                 <StackPanel Grid.Row="2" Spacing="6">
                     <TextBlock x:Name="EngineStatusText"
+                               AutomationProperties.LiveSetting="Polite"
                                Text="引擎未就绪"
                                FontSize="11"
                                TextWrapping="Wrap"
@@ -470,7 +483,7 @@
                         <Button x:Name="BtnInstallPython" Content="检查内置运行时" Click="BtnInstallPython_Click" />
                         <ProgressRing x:Name="DetectRing" IsActive="False" Width="20" Height="20" />
                     </StackPanel>
-                    <TextBlock x:Name="DetectStatusText" FontSize="12" TextWrapping="Wrap"
+                    <TextBlock x:Name="DetectStatusText" AutomationProperties.LiveSetting="Polite" FontSize="12" TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="" />
                     <Border Style="{StaticResource CompactCardStyle}">
                         <StackPanel x:Name="HwPanel" Spacing="10">
@@ -524,7 +537,7 @@
                         <Button x:Name="BtnResetOptions" Content="恢复 STAY 引擎推荐" Click="BtnResetOptions_Click" />
                         <ProgressRing x:Name="OptionsRing" IsActive="False" Width="20" Height="20" />
                     </StackPanel>
-                    <TextBlock x:Name="OptionsStatusText" FontSize="12" TextWrapping="Wrap"
+                    <TextBlock x:Name="OptionsStatusText" AutomationProperties.LiveSetting="Polite" FontSize="12" TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="" />
 
                     <Border Style="{StaticResource CompactCardStyle}">
@@ -597,7 +610,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="BuildProgressText" Grid.Column="0" Text="准备中…" FontSize="12"
+                                <TextBlock x:Name="BuildProgressText" AutomationProperties.LiveSetting="Polite" Grid.Column="0" Text="准备中…" FontSize="12"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                            VerticalAlignment="Center" />
                                 <Button x:Name="BuildLogToggle" Grid.Column="1" Visibility="Collapsed"
@@ -640,7 +653,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="SysDriverProgressText" Grid.Column="0" FontSize="12" TextWrapping="Wrap"
+                                <TextBlock x:Name="SysDriverProgressText" AutomationProperties.LiveSetting="Polite" Grid.Column="0" FontSize="12" TextWrapping="Wrap"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="" />
                                 <Button x:Name="SysDriverLogToggle" Grid.Column="1" Visibility="Collapsed"
                                         Style="{StaticResource ProgressLogToggleStyle}" Click="ProgressLogToggle_Click"
@@ -779,7 +792,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="UsbProgressText" Grid.Column="0" Text="准备中…" FontSize="12"
+                                <TextBlock x:Name="UsbProgressText" AutomationProperties.LiveSetting="Polite" Grid.Column="0" Text="准备中…" FontSize="12"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                            VerticalAlignment="Center" />
                                 <Button x:Name="UsbLogToggle" Grid.Column="1" Visibility="Collapsed"
@@ -885,7 +898,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="SsdtProgressText" Grid.Column="0" Text="准备中…" FontSize="12"
+                                <TextBlock x:Name="SsdtProgressText" AutomationProperties.LiveSetting="Polite" Grid.Column="0" Text="准备中…" FontSize="12"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                            VerticalAlignment="Center" />
                                 <Button x:Name="SsdtLogToggle" Grid.Column="1" Visibility="Collapsed"
@@ -946,9 +959,12 @@
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
                                 <Grid x:Name="DiyPreviewRoot" Grid.Row="1" MinHeight="380"
+                                      AutomationProperties.Name="OpenCore 启动菜单深色预览"
                                       CornerRadius="14" Background="#0B1020">
-                                    <Image x:Name="DiyPreviewBackground" Stretch="UniformToFill" />
-                                    <Border Background="#99050A14" IsHitTestVisible="False" />
+                                    <Image x:Name="DiyPreviewBackground" Stretch="UniformToFill"
+                                           AutomationProperties.AccessibilityView="Raw" />
+                                    <Border Background="#99050A14" IsHitTestVisible="False"
+                                            AutomationProperties.AccessibilityView="Raw" />
                                     <TextBlock x:Name="DiyPreviewEmpty"
                                                Text="先生成主题，或从主题库选一个主题"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -992,7 +1008,7 @@
                                                     Style="{StaticResource AccentButtonStyle}"
                                                     Click="BtnDiyCreateApply_Click" />
                                         </StackPanel>
-                                        <TextBlock x:Name="DiyStatusText" FontSize="12" TextWrapping="Wrap"
+                                        <TextBlock x:Name="DiyStatusText" AutomationProperties.LiveSetting="Polite" FontSize="12" TextWrapping="Wrap"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     </StackPanel>
                                 </Border>
@@ -1043,7 +1059,7 @@
                                                     Style="{StaticResource AccentButtonStyle}"
                                                     Click="BtnDiyApplyEdited_Click" />
                                         </StackPanel>
-                                        <TextBlock x:Name="DiyAssetStatusText" FontSize="12" TextWrapping="Wrap"
+                                        <TextBlock x:Name="DiyAssetStatusText" AutomationProperties.LiveSetting="Polite" FontSize="12" TextWrapping="Wrap"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     </StackPanel>
                                 </Border>
@@ -1112,7 +1128,7 @@
                                 <Button x:Name="BtnApplyTheme" Grid.Column="3" Content="应用到 EFI"
                                         Style="{StaticResource AccentButtonStyle}" Click="BtnApplyTheme_Click" />
                             </Grid>
-                            <TextBlock x:Name="ThemeStatusText" FontSize="12" TextWrapping="Wrap"
+                            <TextBlock x:Name="ThemeStatusText" AutomationProperties.LiveSetting="Polite" FontSize="12" TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
                     </StackPanel>
@@ -1206,7 +1222,7 @@
                                     </StackPanel>
                                     <ProgressBar x:Name="RepoProgressBar" Minimum="0" Maximum="100"
                                                  Height="6" Visibility="Collapsed" />
-                                    <TextBlock x:Name="RepoStatusText" FontSize="12" TextWrapping="Wrap"
+                                    <TextBlock x:Name="RepoStatusText" AutomationProperties.LiveSetting="Polite" FontSize="12" TextWrapping="Wrap"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     <Button x:Name="RepoLogToggle" HorizontalAlignment="Right" Visibility="Collapsed"
                                             Style="{StaticResource ProgressLogToggleStyle}" Click="ProgressLogToggle_Click">
@@ -1232,7 +1248,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="ThemeProgressText" Grid.Column="0" Text="准备中…" FontSize="12"
+                                <TextBlock x:Name="ThemeProgressText" AutomationProperties.LiveSetting="Polite" Grid.Column="0" Text="准备中…" FontSize="12"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                            VerticalAlignment="Center" />
                                 <Button x:Name="ThemeLogToggle" Grid.Column="1" Visibility="Collapsed"
@@ -1353,7 +1369,7 @@
                                            VerticalAlignment="Center" Text="" />
                             </Grid>
                             <ProgressBar x:Name="StickProgressBar" Minimum="0" Maximum="100" Height="6" />
-                            <TextBlock x:Name="StickSpeedText" FontSize="12" TextWrapping="Wrap"
+                            <TextBlock x:Name="StickSpeedText" AutomationProperties.LiveSetting="Polite" FontSize="12" TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="" />
                             <Button x:Name="StickLogToggle" HorizontalAlignment="Right" Visibility="Collapsed"
                                     Style="{StaticResource ProgressLogToggleStyle}" Click="ProgressLogToggle_Click">

@@ -56,7 +56,7 @@
 
             <!-- 侧栏项只调整尺寸，选中高亮仍走 WinUI 默认 ListViewItem 视觉状态 -->
             <Style x:Key="StayNavItemStyle" TargetType="ListViewItem">
-                <Setter Property="MinHeight" Value="40" />
+                <Setter Property="MinHeight" Value="44" />
                 <Setter Property="Padding" Value="12,9,12,9" />
                 <Setter Property="CornerRadius" Value="8" />
                 <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -118,8 +118,9 @@
             </Style>
             <!-- 进度条旁的「查看日志」开关 -->
             <Style x:Key="ProgressLogToggleStyle" TargetType="Button">
-                <Setter Property="Padding" Value="6,2" />
-                <Setter Property="MinHeight" Value="24" />
+                <Setter Property="Padding" Value="10,4" />
+                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="MinWidth" Value="44" />
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />

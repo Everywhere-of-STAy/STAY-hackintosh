@@ -398,7 +398,8 @@ public static class HardwareDetector
             // 单独识别，避免落到下面的通用型号判断被误判成 Zen/Zen+。
             if (name.Contains("Ryzen AI", StringComparison.OrdinalIgnoreCase))
             {
-                var ai = Regex.Match(name, @"Ryzen AI\s*\d?\s*(\d{3})\b", RegexOptions.IgnoreCase);
+                // "Ryzen AI 9 HX 370" has an HX token between the series digit and model.
+                var ai = Regex.Match(name, @"Ryzen\s*AI\s*(?:\d\s*)?(?:HX\s*)?(\d{3})\b", RegexOptions.IgnoreCase);
                 var aiModel = ai.Success ? int.Parse(ai.Groups[1].Value) : 0;
                 var aiZen = aiModel >= 300 ? "Zen 5" : "Zen 4";
                 return (0, "Ryzen AI (" + aiZen + ")");
@@ -414,25 +415,33 @@ public static class HardwareDetector
                 var m3 = Regex.Match(name, @"\b(\d{3})[A-Z]?[X3D]*\b", RegexOptions.IgnoreCase);
                 if (m3.Success) model = int.Parse(m3.Groups[1].Value) * 10;
             }
-            var zen = model switch
-            {
-                >= 9000 => "Zen 5",
-                >= 7000 => "Zen 4",
-                >= 5000 => "Zen 3",
-                >= 3000 => "Zen 2",
-                >= 2000 => "Zen+",
-                _ => "Zen/Zen+"
-            };
+            // 7035 / 7535 系（7735HS、7535HS、7730U）是 Rembrandt-R 刷新版，
+            // 型号数字落在 7xxx 段但微架构仍是 Zen 3+，不能按数字误判成 Zen 4。
+            var zen = Regex.IsMatch(name, @"Ryzen\s*[3579]\s*7[57]3[05]", RegexOptions.IgnoreCase)
+                ? "Zen 3"
+                : model switch
+                {
+                    >= 9000 => "Zen 5",
+                    >= 7000 => "Zen 4",
+                    >= 5000 => "Zen 3",
+                    >= 3000 => "Zen 2",
+                    >= 2000 => "Zen+",
+                    _ => "Zen/Zen+"
+                };
             return (0, "Ryzen (" + zen + ")");
         }
 
-        if (name.Contains("Core Ultra", StringComparison.OrdinalIgnoreCase))
+        // Windows CPU 名常写成 "Core(TM) Ultra 7 258V"，Contains("Core Ultra")
+        // 会漏掉它，导致所有 Core Ultra 在界面上显示「未知」。
+        if (Regex.IsMatch(name, @"Core(?:\(TM\))?\s*Ultra", RegexOptions.IgnoreCase))
         {
-            // Core Ultra 200S/200V = Arrow Lake / Lunar Lake（Gen 15）；
-            // Core Ultra 100 系列 = Meteor Lake（Gen 14）。按型号首位细分。
-            var m = Regex.Match(name, @"Ultra\s+\d\s+(\d{3,4})", RegexOptions.IgnoreCase);
+            // Core Ultra 200V = Lunar Lake；200S/200HX = Arrow Lake（Gen 15）；
+            // Core Ultra 100 系列 = Meteor Lake（Gen 14）。
+            var m = Regex.Match(name, @"Ultra\s+\d\s+(\d{3,4})([A-Z]*)", RegexOptions.IgnoreCase);
             var model = m.Success ? int.Parse(m.Groups[1].Value) : 0;
-            return model >= 200 ? (15, "Arrow/Lunar Lake") : (14, "Meteor Lake");
+            var suffix = m.Success ? m.Groups[2].Value.ToUpperInvariant() : "";
+            if (model >= 200) return (15, suffix.Contains("V") ? "Lunar Lake" : "Arrow Lake");
+            return (14, "Meteor Lake");
         }
 
         var im = Regex.Match(name, @"i[3579][- ]?(\d{4,5})");

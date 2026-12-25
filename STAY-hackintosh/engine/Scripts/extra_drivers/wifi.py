@@ -349,13 +349,21 @@ DRIVERS = {
 }
 
 
+def _split_id(device_id):
+    """归一 VVVV-DDDD / VVVV:DDDD / 裸 DDDD 为 (vendor, pid)。"""
+    parts = [p.strip().upper() for p in str(device_id or "").replace(":", "-").split("-") if p.strip()]
+    if len(parts) >= 2 and len(parts[0]) == 4 and len(parts[1]) == 4:
+        return parts[0], parts[1]
+    if len(parts) == 1 and len(parts[0]) == 4:
+        return "", parts[0]
+    return "", ""
+
+
 def _vendor(name, device_id):
-    """从报告的 Device ID（如 8086-2723）取 vendor，取不到就用名称兜底。"""
-    pid = str(device_id or "").strip().upper()
-    if "-" in pid:
-        prefix = pid.split("-", 1)[0]
-        if prefix in _VENDOR.values():
-            return prefix
+    """从报告的 Device ID（如 8086-2723 / 8086:2723）取 vendor，取不到就用名称兜底。"""
+    prefix, _ = _split_id(device_id)
+    if prefix in _VENDOR.values():
+        return prefix
     low = str(name or "").lower()
     if "broadcom" in low or "bcm43" in low:
         return _VENDOR["broadcom"]
@@ -367,7 +375,7 @@ def _vendor(name, device_id):
 
 
 def _pid(device_id):
-    return str(device_id or "").split("-")[-1].strip().upper()
+    return _split_id(device_id)[1]
 
 
 def detect(hardware_report):
